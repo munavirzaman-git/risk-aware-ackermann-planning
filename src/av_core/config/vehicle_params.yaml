@@ -15,3 +15,4 @@
       max_accel: 2.5          # [m/s^2]
       max_decel: 6.0          # [m/s^2]
       max_lat_accel: 4.0      # [m/s^2] nominal; overridden by capability layer
+      wheel_radius: 0.33      # [m] used by URDF and vehicle interface

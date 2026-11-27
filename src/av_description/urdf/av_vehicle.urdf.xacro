@@ -1,0 +1,244 @@
+<?xml version="1.0"?>
+<!--
+  Custom Ackermann vehicle.
+  Frame convention: base_link = REAR-AXLE CENTRE on the ground plane, x forward, z up
+  (matches av_core). Geometry and limits come from av_core/config/vehicle_params.yaml,
+  so URDF, planner, controller and vehicle interface share one set of numbers.
+  Masses, inertias and body height below are ILLUSTRATIVE.
+-->
+<robot name="av" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <!-- ===== Parameters from the single source of truth ===== -->
+  <xacro:property name="params_file" value="$(find av_core)/config/vehicle_params.yaml"/>
+  <xacro:property name="vp" value="${xacro.load_yaml(params_file)['/**']['ros__parameters']['vehicle']}"/>
+
+  <xacro:property name="L"          value="${vp['wheelbase']}"/>
+  <xacro:property name="track"      value="${vp['track_width']}"/>
+  <xacro:property name="body_len"   value="${vp['length']}"/>
+  <xacro:property name="body_wid"   value="${vp['width']}"/>
+  <xacro:property name="rear_ovh"   value="${vp['rear_overhang']}"/>
+  <xacro:property name="max_steer"  value="${vp['max_steer']}"/>
+  <xacro:property name="r_wheel"    value="${vp['wheel_radius']}"/>
+
+  <!-- ===== URDF-only parameters (ILLUSTRATIVE) ===== -->
+  <xacro:property name="wheel_w"     value="0.22"/>
+  <xacro:property name="wheel_m"     value="20.0"/>
+  <xacro:property name="knuckle_m"   value="5.0"/>
+  <xacro:property name="chassis_m"   value="1400.0"/>
+  <xacro:property name="body_h"      value="1.2"/>
+  <xacro:property name="clearance"   value="0.2"/>
+  <xacro:property name="cg_z"        value="0.55"/>
+  <xacro:property name="cg_x"        value="${0.5 * L}"/>  <!-- 50/50 axle load -->
+  <xacro:property name="wheel_mu"    value="1.0"/>
+
+  <xacro:property name="body_cx" value="${0.5 * body_len - rear_ovh}"/>
+  <xacro:property name="body_cz" value="${clearance + 0.5 * body_h}"/>
+
+  <material name="body_blue"><color rgba="0.15 0.35 0.75 1.0"/></material>
+  <material name="tire_black"><color rgba="0.05 0.05 0.05 1.0"/></material>
+  <material name="sensor_grey"><color rgba="0.6 0.6 0.6 1.0"/></material>
+
+  <!-- ===== Root: massless reference link (Gazebo lumps the fixed chassis into it) ===== -->
+  <link name="base_link"/>
+
+  <link name="chassis_link">
+    <visual>
+      <origin xyz="0 0 0"/>
+      <geometry><box size="${body_len} ${body_wid} ${body_h}"/></geometry>
+      <material name="body_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0"/>
+      <geometry><box size="${body_len} ${body_wid} ${body_h}"/></geometry>
+    </collision>
+    <inertial>
+      <!-- CG relative to chassis_link origin (body centre) -->
+      <origin xyz="${cg_x - body_cx} 0 ${cg_z - body_cz}"/>
+      <mass value="${chassis_m}"/>
+      <inertia ixx="${chassis_m / 12.0 * (body_wid**2 + body_h**2)}" ixy="0" ixz="0"
+               iyy="${chassis_m / 12.0 * (body_len**2 + body_h**2)}" iyz="0"
+               izz="${chassis_m / 12.0 * (body_len**2 + body_wid**2)}"/>
+    </inertial>
+  </link>
+  <joint name="chassis_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="chassis_link"/>
+    <origin xyz="${body_cx} 0 ${body_cz}"/>
+  </joint>
+
+  <!-- ===== Wheels ===== -->
+  <xacro:macro name="wheel_link" params="name">
+    <link name="${name}">
+      <visual>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${r_wheel}" length="${wheel_w}"/></geometry>
+        <material name="tire_black"/>
+      </visual>
+      <collision>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${r_wheel}" length="${wheel_w}"/></geometry>
+      </collision>
+      <inertial>
+        <mass value="${wheel_m}"/>
+        <!-- solid cylinder, spin axis = link y -->
+        <inertia ixx="${wheel_m / 12.0 * (3 * r_wheel**2 + wheel_w**2)}" ixy="0" ixz="0"
+                 iyy="${0.5 * wheel_m * r_wheel**2}" iyz="0"
+                 izz="${wheel_m / 12.0 * (3 * r_wheel**2 + wheel_w**2)}"/>
+      </inertial>
+    </link>
+    <gazebo reference="${name}">
+      <mu1>${wheel_mu}</mu1>
+      <mu2>${wheel_mu}</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- Rear: driven wheels on the rear axle (base_link origin) -->
+  <xacro:macro name="rear_wheel" params="side y">
+    <xacro:wheel_link name="wheel_r${side}_link"/>
+    <joint name="wheel_r${side}_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="wheel_r${side}_link"/>
+      <origin xyz="0 ${y} ${r_wheel}"/>
+      <axis xyz="0 1 0"/>
+      <limit effort="2500" velocity="200"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- Front: steering knuckle (revolute z) + free-spinning wheel -->
+  <xacro:macro name="front_wheel" params="side y">
+    <link name="knuckle_f${side}_link">
+      <inertial>
+        <mass value="${knuckle_m}"/>
+        <inertia ixx="0.05" ixy="0" ixz="0" iyy="0.05" iyz="0" izz="0.05"/>
+      </inertial>
+    </link>
+    <joint name="steer_f${side}_joint" type="revolute">
+      <parent link="base_link"/>
+      <child link="knuckle_f${side}_link"/>
+      <origin xyz="${L} ${y} ${r_wheel}"/>
+      <axis xyz="0 0 1"/>
+      <!-- inner wheel exceeds the bicycle angle; leave headroom -->
+      <limit lower="${-1.5 * max_steer}" upper="${1.5 * max_steer}" effort="5000" velocity="3.0"/>
+    </joint>
+    <xacro:wheel_link name="wheel_f${side}_link"/>
+    <joint name="wheel_f${side}_joint" type="continuous">
+      <parent link="knuckle_f${side}_link"/>
+      <child link="wheel_f${side}_link"/>
+      <origin xyz="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:rear_wheel  side="l" y="${ 0.5 * track}"/>
+  <xacro:rear_wheel  side="r" y="${-0.5 * track}"/>
+  <xacro:front_wheel side="l" y="${ 0.5 * track}"/>
+  <xacro:front_wheel side="r" y="${-0.5 * track}"/>
+
+  <!-- ===== Sensors ===== -->
+  <link name="imu_link"/>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_link"/>
+    <origin xyz="${cg_x} 0 ${cg_z}"/>
+  </joint>
+
+  <!-- Front 2D LiDAR: just ahead of the bumper, 180 deg FOV so no ray hits the own body -->
+  <link name="lidar_front_link">
+    <visual>
+      <geometry><cylinder radius="0.05" length="0.08"/></geometry>
+      <material name="sensor_grey"/>
+    </visual>
+  </link>
+  <joint name="lidar_front_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lidar_front_link"/>
+    <origin xyz="${body_len - rear_ovh + 0.06} 0 0.5"/>
+  </joint>
+
+  <gazebo reference="imu_link">
+    <sensor name="imu" type="imu">
+      <always_on>1</always_on>
+      <update_rate>100</update_rate>
+      <topic>/vehicle/imu</topic>
+      <gz_frame_id>imu_link</gz_frame_id>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="lidar_front_link">
+    <sensor name="lidar_front" type="gpu_lidar">
+      <always_on>1</always_on>
+      <visualize>false</visualize>
+      <update_rate>10</update_rate>
+      <topic>/vehicle/scan_front</topic>
+      <gz_frame_id>lidar_front_link</gz_frame_id>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>361</samples>
+            <resolution>1</resolution>
+            <min_angle>-1.5708</min_angle>
+            <max_angle>1.5708</max_angle>
+          </horizontal>
+        </scan>
+        <range>
+          <min>0.1</min>
+          <max>50.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0.0</mean>
+          <stddev>0.02</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <!-- ===== Gazebo systems ===== -->
+  <xacro:macro name="steer_controller" params="side">
+    <plugin filename="gz-sim-joint-position-controller-system"
+            name="gz::sim::systems::JointPositionController">
+      <joint_name>steer_f${side}_joint</joint_name>
+      <topic>/vehicle/steer_f${side}_cmd</topic>
+      <!-- velocity-command mode: no torque tuning against tire scrub;
+           the vehicle interface already rate-limits the setpoint -->
+      <use_velocity_commands>true</use_velocity_commands>
+      <p_gain>20.0</p_gain>
+      <i_gain>0.0</i_gain>
+      <d_gain>0.0</d_gain>
+      <cmd_max>3.0</cmd_max>
+      <cmd_min>-3.0</cmd_min>
+    </plugin>
+  </xacro:macro>
+
+  <xacro:macro name="wheel_controller" params="side">
+    <plugin filename="gz-sim-joint-controller-system"
+            name="gz::sim::systems::JointController">
+      <joint_name>wheel_r${side}_joint</joint_name>
+      <topic>/vehicle/wheel_r${side}_cmd</topic>
+    </plugin>
+  </xacro:macro>
+
+  <gazebo>
+    <xacro:steer_controller side="l"/>
+    <xacro:steer_controller side="r"/>
+    <xacro:wheel_controller side="l"/>
+    <xacro:wheel_controller side="r"/>
+
+    <plugin filename="gz-sim-joint-state-publisher-system"
+            name="gz::sim::systems::JointStatePublisher">
+      <topic>/vehicle/joint_states</topic>
+    </plugin>
+
+    <!-- Ground truth for evaluation only; never fed to planning or control -->
+    <plugin filename="gz-sim-odometry-publisher-system"
+            name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>odom_gt</odom_frame>
+      <robot_base_frame>base_link</robot_base_frame>
+      <odom_topic>/ground_truth/odom</odom_topic>
+      <tf_topic>/ground_truth/tf</tf_topic>
+      <odom_publish_frequency>50</odom_publish_frequency>
+      <dimensions>3</dimensions>
+    </plugin>
+  </gazebo>
+</robot>
