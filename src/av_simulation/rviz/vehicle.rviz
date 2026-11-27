@@ -1,0 +1,110 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Reference Frame: <Fixed Frame>
+      Cell Size: 1
+      Plane Cell Count: 100
+    - Class: rviz_default_plugins/RobotModel
+      Name: RobotModel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+    - Class: rviz_default_plugins/TF
+      Name: TF
+      Enabled: true
+      Show Names: true
+      Marker Scale: 1
+      Frames:
+        All Enabled: false
+        map:
+          Value: true
+        odom:
+          Value: true
+        base_link:
+          Value: true
+        odom_gt:
+          Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: FrontScan
+      Enabled: true
+      Topic:
+        Value: /vehicle/scan_front
+        Reliability Policy: Best Effort
+      Size (m): 0.08
+      Color Transformer: FlatColor
+      Color: 255; 50; 50
+    - Class: rviz_default_plugins/Odometry
+      Name: GroundTruth
+      Enabled: true
+      Topic:
+        Value: /ground_truth/odom
+      Keep: 300
+      Position Tolerance: 0.5
+      Angle Tolerance: 0.3
+      Shape:
+        Value: Arrow
+        Color: 0; 200; 0
+        Shaft Length: 0.6
+        Shaft Radius: 0.05
+        Head Length: 0.2
+        Head Radius: 0.1
+      Covariance:
+        Value: false
+    - Class: rviz_default_plugins/Odometry
+      Name: WheelOdometry
+      Enabled: true
+      Topic:
+        Value: /vehicle/odom
+      Keep: 300
+      Position Tolerance: 0.5
+      Angle Tolerance: 0.3
+      Shape:
+        Value: Arrow
+        Color: 0; 120; 255
+        Shaft Length: 0.6
+        Shaft Radius: 0.05
+        Head Length: 0.2
+        Head Radius: 0.1
+      Covariance:
+        Value: false
+    - Class: rviz_default_plugins/Odometry
+      Name: Localization
+      Enabled: true
+      Topic:
+        Value: /localization/odom
+      Keep: 300
+      Position Tolerance: 0.5
+      Angle Tolerance: 0.3
+      Shape:
+        Value: Arrow
+        Color: 255; 170; 0
+        Shaft Length: 0.6
+        Shaft Radius: 0.05
+        Head Length: 0.2
+        Head Radius: 0.1
+      Covariance:
+        Value: true
+  Global Options:
+    Fixed Frame: map
+    Background Color: 48; 48; 48
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 20
+      X: 10
+      Y: 0
+      Target Frame: <Fixed Frame>

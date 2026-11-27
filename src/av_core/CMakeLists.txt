@@ -16,6 +16,7 @@ add_library(${PROJECT_NAME} SHARED
   src/kinematic_bicycle.cpp
   src/footprint.cpp
   src/ackermann_geometry.cpp
+  src/se2.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -43,6 +44,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_footprint ${PROJECT_NAME})
   ament_add_gtest(test_ackermann_geometry test/test_ackermann_geometry.cpp)
   target_link_libraries(test_ackermann_geometry ${PROJECT_NAME})
+  ament_add_gtest(test_se2 test/test_se2.cpp)
+  target_link_libraries(test_se2 ${PROJECT_NAME})
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)

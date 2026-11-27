@@ -11,6 +11,9 @@
   <exec_depend>av_core</exec_depend>
   <exec_depend>av_description</exec_depend>
   <exec_depend>av_vehicle_interface</exec_depend>
+  <exec_depend>av_state_estimation</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>rviz2</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>

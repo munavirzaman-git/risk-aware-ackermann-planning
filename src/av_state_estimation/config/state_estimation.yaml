@@ -1,0 +1,28 @@
+wheel_odometry:
+  ros__parameters:
+    yaw_rate_source: imu          # "imu" (gyro) or "wheels" (rear-wheel differential)
+    left_wheel_joint: wheel_rl_joint
+    right_wheel_joint: wheel_rr_joint
+    odom_frame: odom
+    base_frame: base_link
+    publish_tf: true
+    speed_variance: 0.01          # [m^2/s^2] reported twist variance
+    yaw_rate_variance: 1.0e-4     # [rad^2/s^2]
+
+localization_noise:
+  ros__parameters:
+    # TRUE error injected: e = Gauss-Markov bias + white noise, per axis
+    sigma_xy_white: 0.05          # [m]
+    sigma_xy_bias: 0.10           # [m]
+    sigma_yaw_white: 0.005        # [rad]
+    sigma_yaw_bias: 0.01          # [rad]
+    bias_tau: 5.0                 # [s] correlation time of the bias
+    # REPORTED covariance. Calibrated default = sqrt(white^2 + bias^2).
+    # Set smaller to emulate an overconfident localizer.
+    reported_sigma_xy: 0.112      # [m]
+    reported_sigma_yaw: 0.0112    # [rad]
+    seed: 42
+    map_frame: map
+    odom_frame: odom
+    base_frame: base_link
+    publish_tf: true
