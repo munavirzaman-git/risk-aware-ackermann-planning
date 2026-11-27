@@ -1,0 +1,47 @@
+cmake_minimum_required(VERSION 3.8)
+project(av_core)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(Eigen3 3.3 REQUIRED NO_MODULE)
+
+# Pure C++ library: no rclcpp. ROS nodes link against this.
+add_library(${PROJECT_NAME} SHARED
+  src/vehicle_params.cpp
+  src/kinematic_bicycle.cpp
+  src/footprint.cpp
+)
+target_include_directories(${PROJECT_NAME} PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+target_link_libraries(${PROJECT_NAME} PUBLIC Eigen3::Eigen)
+
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(TARGETS ${PROJECT_NAME}
+  EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  # Plain (non-keyword) target_link_libraries to match ament_add_gtest internals.
+  ament_add_gtest(test_vehicle_params test/test_vehicle_params.cpp)
+  target_link_libraries(test_vehicle_params ${PROJECT_NAME})
+  ament_add_gtest(test_kinematic_bicycle test/test_kinematic_bicycle.cpp)
+  target_link_libraries(test_kinematic_bicycle ${PROJECT_NAME})
+  ament_add_gtest(test_footprint test/test_footprint.cpp)
+  target_link_libraries(test_footprint ${PROJECT_NAME})
+endif()
+
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(Eigen3)
+ament_package()
