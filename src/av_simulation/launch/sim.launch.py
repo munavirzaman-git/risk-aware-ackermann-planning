@@ -56,7 +56,7 @@ def generate_launch_description():
 
     vehicle_interface = Node(
         package='av_vehicle_interface', executable='vehicle_interface_node', output='screen',
-        parameters=[vehicle_params, sim_time],
+        parameters=[vehicle_params, sim_time, {'rate_hz': 500.0}],
     )
 
     wheel_odometry = Node(

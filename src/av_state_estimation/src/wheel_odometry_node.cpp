@@ -39,6 +39,13 @@ public:
     speed_var_ = declare_parameter("speed_variance", 0.01);
     yaw_rate_var_ = declare_parameter("yaw_rate_variance", 1e-4);
     max_dt_ = declare_parameter("max_dt", 0.5);
+    // Integrate every joint_states sample (Gazebo: every 1 ms physics step) but publish
+    // odometry + TF at a sensible rate; 1 kHz TF floods every listener for no benefit.
+    const double pub_rate = declare_parameter("publish_rate_hz", 50.0);
+    if (!(pub_rate > 0.0)) {
+      throw std::invalid_argument("publish_rate_hz must be > 0");
+    }
+    pub_period_ = 1.0 / pub_rate;
     if (yaw_source_ != "imu" && yaw_source_ != "wheels") {
       throw std::invalid_argument("yaw_rate_source must be 'imu' or 'wheels'");
     }
@@ -96,7 +103,10 @@ private:
       // dt >= max_dt: gap (e.g. paused sim) -> skip integration, keep pose
     }
     last_stamp_ = stamp;
-    publish(js.header.stamp, v, omega);
+    if (!last_pub_ || (stamp - *last_pub_).seconds() >= pub_period_ - 1e-6) {
+      last_pub_ = stamp;
+      publish(js.header.stamp, v, omega);
+    }
   }
 
   void publish(const builtin_interfaces::msg::Time & stamp, double v, double omega)
@@ -126,10 +136,11 @@ private:
   double track_{1.6}, wheel_radius_{0.33};
   std::string left_joint_, right_joint_, yaw_source_, odom_frame_, base_frame_;
   bool publish_tf_{true};
-  double speed_var_{0.01}, yaw_rate_var_{1e-4}, max_dt_{0.5};
+  double speed_var_{0.01}, yaw_rate_var_{1e-4}, max_dt_{0.5}, pub_period_{0.02};
 
   av_core::Pose2 pose_{};
   std::optional<rclcpp::Time> last_stamp_;
+  std::optional<rclcpp::Time> last_pub_;
   std::optional<double> gyro_z_;
 
   rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;

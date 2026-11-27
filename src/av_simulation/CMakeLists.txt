@@ -2,5 +2,6 @@ cmake_minimum_required(VERSION 3.8)
 project(av_simulation)
 find_package(ament_cmake REQUIRED)
 install(DIRECTORY launch worlds config rviz DESTINATION share/${PROJECT_NAME})
-install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py
+  scripts/steering_step_test.py DESTINATION lib/${PROJECT_NAME})
 ament_package()
