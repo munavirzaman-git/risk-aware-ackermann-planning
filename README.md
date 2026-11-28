@@ -15,7 +15,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 |---|---|---|
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
-| 3 | Hybrid A* global planner | Next |
+| 3 | Hybrid A* global planner | In progress (M2 of 4) |
 | 4 | Frenet local planner (static obstacles) | |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
 | 6 | Trajectory optimization (CasADi) | |
@@ -103,6 +103,23 @@ Scripts are in `av_simulation/scripts/`; full records in [`docs/validation_log.m
 Known limitation: Gazebo's contact model uses Coulomb friction, not a tire model, so behaviour near
 the friction limit describes Gazebo rather than a real car. Dynamics-sensitive experiments will use
 a separate dynamic-bicycle simulator.
+
+## Phase 3 — Hybrid A* (in progress)
+
+Reeds-Shepp paths and the conservative footprint checker are verified by unit tests (every
+Reeds-Shepp candidate integrated to its goal; no missed collisions against exact geometry).
+Benchmark over 4 randomised scenario types x 50 seeds (raw data in `docs/results/`):
+
+| Scenario | Solved (default) | Median / p95 planning time |
+|---|---|---|
+| Perpendicular parking | 50/50 | 11.3 / 22.8 ms |
+| Narrow passage (3.0-3.6 m gap) | 50/50 | 27.4 / 161.5 ms |
+| U-turn in 7-8.5 m corridor | 50/50 | 87.8 / 102.5 ms |
+| Random obstacles | 50/50 | 15.7 / 134.4 ms |
+
+Zero invalid paths across 1,000 plans and five planner variants. A heuristic weight of 1.5 cut
+expansions 2-9x with no longer paths; six collision circles instead of four failed 2/50 U-turns
+because the end circles overhang the bumpers further.
 
 ## License
 

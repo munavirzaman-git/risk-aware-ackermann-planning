@@ -32,3 +32,19 @@ wheel radius 0.305 m, length 4.62 m, width 1.82 m. Gates 1-3 repeated.
 | Samples consistent with integrateArc | pass, 1e-9 |
 | Distance transform vs brute force | exact |
 | Conservative footprint check vs exact SAT (4 circles, 0.1 m grid) | 7,429/7,429 collisions detected; false positives 8.8 % of free poses |
+
+## Phase 3 M2 — Hybrid A* search benchmark (50 seeds x 4 scenarios x 5 variants)
+
+Raw data: docs/results/phase3_m2_hybrid_astar.csv. Every successful path re-checked against exact
+obstacle boxes (body rectangle at every sample, bounds, curvature <= kappa_max, exact goal).
+
+| Scenario | max: solved / t_med / t_p95 / exp_med | best variant by time | notes |
+|---|---|---|---|
+| parking | 50/50, 11.3 ms, 22.8 ms, 246 | max_w1.5 (7.9 ms, 26 exp) | max = rs_only expansions |
+| narrow_passage | 50/50, 27.4 ms, 161.5 ms, 1445 | max_w1.5 (14.6 ms, 388 exp) | grid_only expanded fewer than max (1080) |
+| u_turn | 50/50, 87.8 ms, 102.5 ms, 7746 | max_w1.5 (72.0 ms, 5970 exp) | median 6 gear switches; 6 circles 48/50 |
+| random_obstacles | 50/50, 15.7 ms, 134.4 ms, 275 | max_w1.5 (13.3 ms, 65 exp) | all 50 seeds feasible |
+
+Totals: 998/1000 solved, 0 invalid paths. Default (max): 200/200 (exit criterion >= 95 %).
+Open questions: max(h1,h2) not better than single heuristics on expansions (re-test with analytic
+expansion disabled); excessive gear switches in u_turn (collision-model end overhang, M3).
