@@ -22,3 +22,13 @@ wheel radius 0.305 m, length 4.62 m, width 1.82 m. Gates 1-3 repeated.
 | 2 | Steering step 0 → +0.4 → −0.4 → 0 rad, 500 Hz setpoints | peak 0.612 rad/s (50 ms window); 10–90 % times 0.533 / 1.068 / 0.534 s vs. ideal 0.533 / 1.067 / 0.533; steady-state error 0; geometry 0.0 mrad — PASS |
 | 3 | Odometry drift, 161.3 m course, IMU yaw (ideal gyro) | final 0.642 m (0.40 %), max 0.650 m, yaw +0.01 deg — PASS (drift doubled vs. previous geometry; speed-scale error, likely effective rolling radius) |
 | 3 | Localization noise, configured sigma_xy 0.112 m | RMS x 0.085 m, y 0.106 m |
+
+## Phase 3 M1 — Reeds-Shepp, occupancy grid, distance map, footprint check (av_core unit tests)
+
+| Check | Result |
+|---|---|
+| Reeds-Shepp candidates reach goal by integration | 66,593 candidates / 10,000 random queries, all within 1e-6 m, 1e-6 rad; all 18 word types used |
+| Shortest <= all candidates, >= Euclidean, symmetric | pass, 10,000 queries |
+| Samples consistent with integrateArc | pass, 1e-9 |
+| Distance transform vs brute force | exact |
+| Conservative footprint check vs exact SAT (4 circles, 0.1 m grid) | 7,429/7,429 collisions detected; false positives 8.8 % of free poses |
