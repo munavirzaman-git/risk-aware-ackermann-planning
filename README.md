@@ -6,7 +6,7 @@ trajectory optimization, an independent trajectory validator and MPC tracking. T
 component is risk-aware planning under localization and obstacle-prediction uncertainty, evaluated
 against fixed-margin baselines with repeated, recorded experiments.
 
-> **Status:** work in progress. Phase 2 of 10 (vehicle simulation) is being validated.
+> **Status:** work in progress. Phase 2 of 10 (vehicle simulation) is complete.
 > Every number in this README comes from a logged run in [`docs/validation_log.md`](docs/validation_log.md).
 
 ## Roadmap
@@ -14,7 +14,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | Phase | Content | Status |
 |---|---|---|
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
-| 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | In validation |
+| 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
 | 3 | Hybrid A* global planner | Next |
 | 4 | Frenet local planner (static obstacles) | |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
@@ -98,7 +98,7 @@ Scripts are in `av_simulation/scripts/`; full records in [`docs/validation_log.m
 | 3 | Wheel/IMU odometry drift over a 165.6 m course (ideal, noise-free gyro) | 0.332 m final (0.20 % of distance), yaw error +0.07° |
 | 3 | Localization noise vs. configured σ_xy = 0.112 m | RMS 0.137 m (x), 0.098 m (y) |
 | 4 | TF tree | complete: map → odom → base_link → chassis, wheels, sensors |
-| 5 | LiDAR scan overlay in RViz2 | pending |
+| 5 | LiDAR scan overlay in RViz2 | scan outlines a box placed ahead at the correct range |
 
 Known limitation: Gazebo's contact model uses Coulomb friction, not a tire model, so behaviour near
 the friction limit describes Gazebo rather than a real car. Dynamics-sensitive experiments will use

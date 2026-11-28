@@ -9,4 +9,4 @@
 | 3 | Odometry drift, 165.6 m course, IMU yaw (ideal gyro) | final 0.332 m (0.20 %), max 0.359 m, yaw +0.07 deg |
 | 3 | Localization noise, configured sigma_xy 0.112 m | RMS x 0.137 m, y 0.098 m |
 | 4 | TF tree (view_frames) | PASS — map→odom→base_link + all child frames; map→odom_gt |
-| 5 | Scan overlay in RViz2 | ? |
+| 5 | Scan overlay in RViz2 (box 5–10 m ahead) | PASS — scan outlines box face at correct range |
