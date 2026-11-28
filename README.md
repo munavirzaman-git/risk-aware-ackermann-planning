@@ -93,10 +93,10 @@ Scripts are in `av_simulation/scripts/`; full records in [`docs/validation_log.m
 
 | Gate | Check | Result |
 |---|---|---|
-| 1 | Constant-steer circle (0.3 rad, 3.0 m/s, a_y ≈ 1.03 m/s²) vs. R = L / tan δ | R_fit 8.671 m vs. 8.728 m (−0.66 %), fit residual 0.015 m RMS |
-| 2 | Steering step response (500 Hz setpoints) | peak 0.635 rad/s vs. 0.6 limit at 50 ms window; step timing within 1 %; geometry within 2.8 mrad |
-| 3 | Wheel/IMU odometry drift over a 165.6 m course (ideal, noise-free gyro) | 0.332 m final (0.20 % of distance), yaw error +0.07° |
-| 3 | Localization noise vs. configured σ_xy = 0.112 m | RMS 0.137 m (x), 0.098 m (y) |
+| 1 | Constant-steer circle (0.3 rad, 3.0 m/s, a_y ≈ 0.97 m/s²) vs. R = L / tan δ | R_fit 9.225 m vs. 9.262 m (−0.40 %), fit residual 0.004 m RMS |
+| 2 | Steering step response (500 Hz setpoints) | peak 0.612 rad/s vs. 0.6 limit; step timing within 1 ms of ideal; geometry exact |
+| 3 | Wheel/IMU odometry drift over a 161.3 m course (ideal, noise-free gyro) | 0.642 m final (0.40 % of distance), yaw error +0.01° |
+| 3 | Localization noise vs. configured σ_xy = 0.112 m | RMS 0.085 m (x), 0.106 m (y) |
 | 4 | TF tree | complete: map → odom → base_link → chassis, wheels, sensors |
 | 5 | LiDAR scan overlay in RViz2 | scan outlines a box placed ahead at the correct range |
 

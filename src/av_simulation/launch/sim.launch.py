@@ -6,28 +6,34 @@ TF tree:  map -> odom -> base_link -> {chassis, wheels, sensors}
 """
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import AppendEnvironmentVariable, DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
-from launch_ros.substitutions import FindPackageShare
+from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 
 
 def generate_launch_description():
     world = LaunchConfiguration('world')
     rviz = LaunchConfiguration('rviz')
+    visual = LaunchConfiguration('visual')
     sim_share = FindPackageShare('av_simulation')
 
     xacro_file = PathJoinSubstitution(
         [FindPackageShare('av_description'), 'urdf', 'av_vehicle.urdf.xacro'])
-    robot_description = ParameterValue(Command(['xacro ', xacro_file]), value_type=str)
+    robot_description = ParameterValue(
+        Command(['xacro ', xacro_file, ' visual:=', visual]), value_type=str)
     vehicle_params = PathJoinSubstitution(
         [FindPackageShare('av_core'), 'config', 'vehicle_params.yaml'])
     se_params = PathJoinSubstitution(
         [FindPackageShare('av_state_estimation'), 'config', 'state_estimation.yaml'])
     sim_time = {'use_sim_time': True}
+
+    # Lets Gazebo resolve package://av_description/... mesh URIs in the URDF.
+    gz_resource_path = AppendEnvironmentVariable(
+        'GZ_SIM_RESOURCE_PATH', PathJoinSubstitution([FindPackagePrefix('av_description'), 'share']))
 
     gazebo = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
@@ -86,6 +92,9 @@ def generate_launch_description():
         DeclareLaunchArgument('world', default_value='empty_test.sdf',
                               description='World file in av_simulation/worlds'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz2'),
+        DeclareLaunchArgument('visual', default_value='mesh',
+                              description="Vehicle visual: 'mesh' or 'primitive'"),
+        gz_resource_path,
         gazebo, spawn, robot_state_publisher, bridge, vehicle_interface,
         wheel_odometry, localization, gt_frame, rviz_node,
     ])

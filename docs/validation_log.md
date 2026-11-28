@@ -10,3 +10,15 @@
 | 3 | Localization noise, configured sigma_xy 0.112 m | RMS x 0.137 m, y 0.098 m |
 | 4 | TF tree (view_frames) | PASS — map→odom→base_link + all child frames; map→odom_gt |
 | 5 | Scan overlay in RViz2 (box 5–10 m ahead) | PASS — scan outlines box face at correct range |
+
+## Phase 2 re-validation — mesh-derived geometry (2026-11-28)
+
+Vehicle parameters changed to the visual mesh's geometry: wheelbase 2.865 m, track 1.54 m,
+wheel radius 0.305 m, length 4.62 m, width 1.82 m. Gates 1-3 repeated.
+
+| Gate | Test | Result |
+|---|---|---|
+| 1 | Circle test, steer 0.3 rad, 3.0 m/s (a_y ≈ 0.97 m/s²) | R_fit = 9.225 m, R_pred = 9.262 m, error = −0.40 %, fit residual 0.004 m RMS — PASS |
+| 2 | Steering step 0 → +0.4 → −0.4 → 0 rad, 500 Hz setpoints | peak 0.612 rad/s (50 ms window); 10–90 % times 0.533 / 1.068 / 0.534 s vs. ideal 0.533 / 1.067 / 0.533; steady-state error 0; geometry 0.0 mrad — PASS |
+| 3 | Odometry drift, 161.3 m course, IMU yaw (ideal gyro) | final 0.642 m (0.40 %), max 0.650 m, yaw +0.01 deg — PASS (drift doubled vs. previous geometry; speed-scale error, likely effective rolling radius) |
+| 3 | Localization noise, configured sigma_xy 0.112 m | RMS x 0.085 m, y 0.106 m |

@@ -8,6 +8,12 @@
 -->
 <robot name="av" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <!-- visual:=mesh  -> imported vehicle mesh (av_description/meshes/prius_hybrid, see ATTRIBUTION.md)
+       visual:=primitive -> plain box and cylinders. Collision geometry is identical in both. -->
+  <xacro:arg name="visual" default="mesh"/>
+  <xacro:property name="use_mesh" value="${'$(arg visual)' == 'mesh'}"/>
+  <xacro:property name="mesh_dir" value="package://av_description/meshes/prius_hybrid"/>
+
   <!-- ===== Parameters from the single source of truth ===== -->
   <xacro:property name="params_file" value="$(find av_core)/config/vehicle_params.yaml"/>
   <xacro:property name="vp" value="${xacro.load_yaml(params_file)['/**']['ros__parameters']['vehicle']}"/>
@@ -21,12 +27,12 @@
   <xacro:property name="r_wheel"    value="${vp['wheel_radius']}"/>
 
   <!-- ===== URDF-only parameters (ILLUSTRATIVE) ===== -->
-  <xacro:property name="wheel_w"     value="0.22"/>
+  <xacro:property name="wheel_w"     value="0.27"/>
   <xacro:property name="wheel_m"     value="20.0"/>
   <xacro:property name="knuckle_m"   value="5.0"/>
   <xacro:property name="chassis_m"   value="1400.0"/>
-  <xacro:property name="body_h"      value="1.2"/>
-  <xacro:property name="clearance"   value="0.2"/>
+  <xacro:property name="body_h"      value="1.38"/>   <!-- collision box top at 1.53 m = mesh roof -->
+  <xacro:property name="clearance"   value="0.15"/>
   <xacro:property name="cg_z"        value="0.55"/>
   <xacro:property name="cg_x"        value="${0.5 * L}"/>  <!-- 50/50 axle load -->
   <xacro:property name="wheel_mu"    value="1.0"/>
@@ -42,11 +48,20 @@
   <link name="base_link"/>
 
   <link name="chassis_link">
-    <visual>
-      <origin xyz="0 0 0"/>
-      <geometry><box size="${body_len} ${body_wid} ${body_h}"/></geometry>
-      <material name="body_blue"/>
-    </visual>
+    <xacro:if value="${use_mesh}">
+      <visual>
+        <!-- body.obj is expressed in base_link (rear axle, ground); undo the chassis offset -->
+        <origin xyz="${-body_cx} 0 ${-body_cz}"/>
+        <geometry><mesh filename="${mesh_dir}/body.obj"/></geometry>
+      </visual>
+    </xacro:if>
+    <xacro:unless value="${use_mesh}">
+      <visual>
+        <origin xyz="0 0 0"/>
+        <geometry><box size="${body_len} ${body_wid} ${body_h}"/></geometry>
+        <material name="body_blue"/>
+      </visual>
+    </xacro:unless>
     <collision>
       <origin xyz="0 0 0"/>
       <geometry><box size="${body_len} ${body_wid} ${body_h}"/></geometry>
@@ -67,13 +82,20 @@
   </joint>
 
   <!-- ===== Wheels ===== -->
-  <xacro:macro name="wheel_link" params="name">
+  <xacro:macro name="wheel_link" params="name mesh">
     <link name="${name}">
-      <visual>
-        <origin rpy="${pi/2} 0 0"/>
-        <geometry><cylinder radius="${r_wheel}" length="${wheel_w}"/></geometry>
-        <material name="tire_black"/>
-      </visual>
+      <xacro:if value="${use_mesh}">
+        <visual>
+          <geometry><mesh filename="${mesh_dir}/${mesh}.obj"/></geometry>
+        </visual>
+      </xacro:if>
+      <xacro:unless value="${use_mesh}">
+        <visual>
+          <origin rpy="${pi/2} 0 0"/>
+          <geometry><cylinder radius="${r_wheel}" length="${wheel_w}"/></geometry>
+          <material name="tire_black"/>
+        </visual>
+      </xacro:unless>
       <collision>
         <origin rpy="${pi/2} 0 0"/>
         <geometry><cylinder radius="${r_wheel}" length="${wheel_w}"/></geometry>
@@ -94,7 +116,7 @@
 
   <!-- Rear: driven wheels on the rear axle (base_link origin) -->
   <xacro:macro name="rear_wheel" params="side y">
-    <xacro:wheel_link name="wheel_r${side}_link"/>
+    <xacro:wheel_link name="wheel_r${side}_link" mesh="wheel_r${side}"/>
     <joint name="wheel_r${side}_joint" type="continuous">
       <parent link="base_link"/>
       <child link="wheel_r${side}_link"/>
@@ -120,7 +142,7 @@
       <!-- inner wheel exceeds the bicycle angle; leave headroom -->
       <limit lower="${-1.5 * max_steer}" upper="${1.5 * max_steer}" effort="5000" velocity="3.0"/>
     </joint>
-    <xacro:wheel_link name="wheel_f${side}_link"/>
+    <xacro:wheel_link name="wheel_f${side}_link" mesh="wheel_f${side}"/>
     <joint name="wheel_f${side}_joint" type="continuous">
       <parent link="knuckle_f${side}_link"/>
       <child link="wheel_f${side}_link"/>

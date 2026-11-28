@@ -1,13 +1,14 @@
-# ILLUSTRATIVE passenger-car-scale values. Replace with the custom URDF's
-# values in Phase 2. Loaded as ROS 2 parameters by every node that needs them.
+# Geometry measured from the vehicle visual mesh (av_description/meshes/prius_hybrid,
+# printed by scripts/import_vehicle_mesh.py). Limits (steer, speed, accel) remain
+# ILLUSTRATIVE. Loaded as ROS 2 parameters by every node that needs them.
 /**:
   ros__parameters:
     vehicle:
-      wheelbase: 2.7          # [m]
-      track_width: 1.6        # [m]
-      length: 4.5             # [m]
-      width: 1.8              # [m]
-      rear_overhang: 0.9      # [m] rear bumper -> rear axle
+      wheelbase: 2.865        # [m] mesh
+      track_width: 1.54       # [m] mesh: 1.537 front and rear
+      length: 4.62            # [m] mesh, bumper to bumper
+      width: 1.82             # [m] mesh body width without mirrors (1.824)
+      rear_overhang: 0.90     # [m] rear bumper -> rear axle (mesh)
       max_steer: 0.55         # [rad]
       max_steer_rate: 0.6     # [rad/s]
       max_speed: 15.0         # [m/s]
@@ -15,4 +16,4 @@
       max_accel: 2.5          # [m/s^2]
       max_decel: 6.0          # [m/s^2]
       max_lat_accel: 4.0      # [m/s^2] nominal; overridden by capability layer
-      wheel_radius: 0.33      # [m] used by URDF and vehicle interface
+      wheel_radius: 0.305     # [m] mesh; used by URDF and vehicle interface
