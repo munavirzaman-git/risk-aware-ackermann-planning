@@ -14,6 +14,7 @@
 #include <unordered_set>
 
 #include "av_core/kinematic_bicycle.hpp"  // normalizeAngle
+#include "av_global_planning/smoother.hpp"
 
 namespace av_global_planning
 {
@@ -54,7 +55,7 @@ HybridAStar::HybridAStar(const av_core::VehicleParams & params, const HybridASta
 : vp_(params),
   cfg_(config),
   kappa_max_(std::tan(params.max_steer) / params.wheelbase * config.kappa_scale),
-  checker_(params, config.collision_circles, config.collision_margin),
+  checker_(params, config.collision_circles, config.collision_margin, config.exact_collision),
   rs_(1.0 / kappa_max_)
 {
   if (cfg_.steer_samples < 1 || cfg_.steer_samples % 2 == 0) {
@@ -249,8 +250,13 @@ PlanResult HybridAStar::plan(
       d_goal < cfg_.analytic_near))
     {
       const auto shot = rs_.shortest(cur.pose, goal);
-      const auto samples = rs_.sample(cur.pose, shot, sub);
       bool free = true;
+      if (!cfg_.allow_reverse) {   // forward-only: reject shots containing reverse segments
+        for (double len : shot.lengths) {
+          free = free && len >= -1e-12;
+        }
+      }
+      const auto samples = free ? rs_.sample(cur.pose, shot, sub) : std::vector<av_core::RSSample>{};
       for (std::size_t i = 1; i < samples.size() && free; ++i) {
         free = !checker_.collides(map, samples[i].pose);
       }
@@ -307,6 +313,16 @@ PlanResult HybridAStar::plan(
 
   if (!res.success && res.message.empty()) {
     res.message = "no path found (search space exhausted)";
+  }
+  if (res.success) {
+    res.raw_path = res.path;
+    if (cfg_.smooth) {
+      auto sm = smoothPath(res.raw_path, map, checker_, kappa_max_, SmootherConfig{});
+      res.path = std::move(sm.path);
+      res.smoothed_segments = sm.segments;
+      res.reverted_segments = sm.reverted;
+      res.length = res.path.back().s;
+    }
   }
   res.nodes = static_cast<int>(nodes.size());
   res.time_ms = 1e3 * elapsed();

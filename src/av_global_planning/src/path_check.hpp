@@ -7,6 +7,7 @@
 #include "av_core/kinematic_bicycle.hpp"
 #include "av_global_planning/hybrid_astar.hpp"
 #include "av_global_planning/scenarios.hpp"
+#include "av_global_planning/smoother.hpp"
 
 namespace av_global_planning
 {
@@ -36,7 +37,7 @@ inline std::string checkPath(
         return "leaves map at sample " + std::to_string(i);
       }
     }
-    if (std::abs(p.curvature) > kappa_max + 1e-9) {
+    if (std::abs(p.curvature) > kCurvatureTolerance * kappa_max) {
       return "curvature limit exceeded at sample " + std::to_string(i);
     }
     if (i > 0 && r.path[i].s - r.path[i - 1].s > s.grid.resolution() + 1e-9) {

@@ -40,6 +40,8 @@ struct HybridAStarConfig
   // Collision model
   int collision_circles{4};
   double collision_margin{0.0};
+  bool exact_collision{true};        // two-stage check: circles, then exact rectangle vs cells
+  bool smooth{true};                 // run the path smoother (smoother.hpp) after the search
   double kappa_scale{1.0};           // plan with kappa_max * scale (<= 1 keeps a steering reserve)
   // Testing only: stop when a node reaches the goal's search cell (path then ends near,
   // not exactly at, the goal). Used to cross-check Reeds-Shepp optimality.
@@ -66,6 +68,9 @@ struct PlanResult
   double length{0.0};
   int gear_switches{0};
   bool analytic{false};      // finished with a Reeds-Shepp shot
+  std::vector<PathPoint> raw_path;  // search output before smoothing (== path if not smoothed)
+  int smoothed_segments{0};
+  int reverted_segments{0};         // smoothing rejected by the independent check -> raw kept
 };
 
 class HybridAStar

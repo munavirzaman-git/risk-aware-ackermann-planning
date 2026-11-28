@@ -156,4 +156,19 @@ double DistanceMap::distanceAt(double x, double y) const
   return cellDistance(ix, iy);
 }
 
+double DistanceMap::interpolatedDistance(double x, double y, double cap) const
+{
+  const double res = grid_.resolution();
+  const double fx = (x - grid_.originX()) / res - 0.5, fy = (y - grid_.originY()) / res - 0.5;
+  if (fx < -0.5 || fy < -0.5 || fx > grid_.width() - 0.5 || fy > grid_.height() - 0.5) {
+    return 0.0;
+  }
+  const int ix = std::clamp(static_cast<int>(std::floor(fx)), 0, grid_.width() - 2);
+  const int iy = std::clamp(static_cast<int>(std::floor(fy)), 0, grid_.height() - 2);
+  const double tx = std::clamp(fx - ix, 0.0, 1.0), ty = std::clamp(fy - iy, 0.0, 1.0);
+  auto v = [&](int cx, int cy) {return std::min(cap, cellDistance(cx, cy));};
+  return (1 - tx) * (1 - ty) * v(ix, iy) + tx * (1 - ty) * v(ix + 1, iy) +
+         (1 - tx) * ty * v(ix, iy + 1) + tx * ty * v(ix + 1, iy + 1);
+}
+
 }  // namespace av_core

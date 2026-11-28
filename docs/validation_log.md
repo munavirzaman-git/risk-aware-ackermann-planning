@@ -48,3 +48,21 @@ obstacle boxes (body rectangle at every sample, bounds, curvature <= kappa_max, 
 Totals: 998/1000 solved, 0 invalid paths. Default (max): 200/200 (exit criterion >= 95 %).
 Open questions: max(h1,h2) not better than single heuristics on expansions (re-test with analytic
 expansion disabled); excessive gear switches in u_turn (collision-model end overhang, M3).
+
+## Phase 3 M3 — exact collision refinement + path smoother (50 seeds x 4 scenarios x 3 variants)
+
+Raw data: docs/results/phase3_m3_hybrid_astar.csv. Unit tests: refined footprint check 7,429/7,429
+collisions detected, false positives 8.8 % (circles) -> 2.1 % (refined).
+
+| Scenario | default: solved / t_med / t_p95 / gears | revert | dk/ds raw -> smooth | v_steer raw -> smooth |
+|---|---|---|---|---|
+| parking | 50/50, 17.1 ms, 50.1 ms, 1 | 10 % | 2.77 -> 0.68 | 0.08 -> 0.31 m/s |
+| narrow_passage | 50/50, 37.6 ms, 268.8 ms, 1 | 36 % | 2.19 -> 0.71 | 0.10 -> 0.30 m/s |
+| u_turn | 50/50, 48.7 ms, 104.7 ms, 4 | 36 % | 1.07 -> 0.11 | 0.20 -> 1.95 m/s |
+| random_obstacles | 50/50, 28.5 ms, 235.5 ms, 1 | 26 % | 2.18 -> 0.67 | 0.10 -> 0.31 m/s |
+
+Totals: 600/600 solved; 0 invalid raw paths, 0 invalid smoothed paths (exit criterion).
+Exact refinement vs circles only (u_turn): gears 6 -> 4, t_med 98.0 -> 48.7 ms, revert 53 % -> 36 %.
+Bug found by tests and fixed: forward-only planning accepted Reeds-Shepp shots with reverse segments.
+Limitations: 10-36 % of segments keep the raw path; ~0.3 m/s steering-feasible speed -> low-speed
+manoeuvring planner; road-speed smoothness is handled by Phases 4 and 6.

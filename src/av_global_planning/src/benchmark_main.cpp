@@ -15,6 +15,7 @@
 
 #include "av_global_planning/hybrid_astar.hpp"
 #include "av_global_planning/scenarios.hpp"
+#include "av_global_planning/smoother.hpp"
 #include "path_check.hpp"
 
 using namespace av_global_planning;
@@ -66,30 +67,26 @@ int main(int argc, char ** argv)
 
   std::vector<Variant> variants;
   {
-    HybridAStarConfig base;
-    variants.push_back({"max", base});
+    HybridAStarConfig base;                 // max heuristic, exact collision refinement, smoothing
+    variants.push_back({"default", base});
     HybridAStarConfig c = base;
-    c.heuristic = Heuristic::ReedsShepp;
-    variants.push_back({"rs_only", c});
-    c = base;
-    c.heuristic = Heuristic::Grid;
-    variants.push_back({"grid_only", c});
+    c.exact_collision = false;              // M2 collision model (circles only), for comparison
+    variants.push_back({"circles_only", c});
     c = base;
     c.heuristic_weight = 1.5;
-    variants.push_back({"max_w1.5", c});
-    c = base;
-    c.collision_circles = 6;
-    variants.push_back({"max_6circles", c});
+    variants.push_back({"w1.5", c});
   }
+  const double max_steer_rate = 0.6;        // [rad/s] vehicle_params.yaml
 
   std::ofstream csv(csv_path);
-  csv << "scenario,seed,variant,success,valid,message,time_ms,heuristic_ms,expansions,nodes,"
-    "length_m,gear_switches,analytic\n";
+  csv << "scenario,seed,variant,success,valid,raw_valid,message,time_ms,heuristic_ms,expansions,"
+    "nodes,length_m,raw_length_m,gear_switches,analytic,segments,reverted,"
+    "dkappa_ds_raw,dkappa_ds_smooth,steer_speed_raw,steer_speed_smooth\n";
 
   struct Stats
   {
-    int n{0}, ok{0}, invalid{0};
-    std::vector<double> t, exp, len, gears;
+    int n{0}, ok{0}, invalid{0}, raw_invalid{0}, segments{0}, reverted{0};
+    std::vector<double> t, exp, len, gears, dk_raw, dk_sm, v_raw, v_sm;
   };
   std::map<std::pair<std::string, std::string>, Stats> stats;
   std::map<std::string, std::set<int>> solved_by_any;
@@ -101,8 +98,18 @@ int main(int argc, char ** argv)
       for (const auto & v : variants) {
         HybridAStar planner(vp, v.cfg);
         const PlanResult r = planner.plan(dm, s.start, s.goal);
-        const std::string violation = r.success ? checkPath(r, s, vp, planner.kappaMax()) : "";
+        std::string violation, raw_violation;
+        PathQuality q_raw, q_sm;
+        if (r.success) {
+          violation = checkPath(r, s, vp, planner.kappaMax());
+          PlanResult raw = r;
+          raw.path = r.raw_path;
+          raw_violation = checkPath(raw, s, vp, planner.kappaMax());
+          q_raw = pathQuality(r.raw_path, vp.wheelbase, max_steer_rate);
+          q_sm = pathQuality(r.path, vp.wheelbase, max_steer_rate);
+        }
         const bool valid = r.success && violation.empty();
+        const bool raw_valid = r.success && raw_violation.empty();
         auto & st = stats[{sname, v.name}];
         ++st.n;
         if (r.success) {
@@ -112,33 +119,53 @@ int main(int argc, char ** argv)
           st.exp.push_back(r.expansions);
           st.len.push_back(r.length);
           st.gears.push_back(r.gear_switches);
+          st.segments += r.smoothed_segments;
+          st.reverted += r.reverted_segments;
+          st.dk_raw.push_back(q_raw.max_abs_dkappa_ds);
+          st.dk_sm.push_back(q_sm.max_abs_dkappa_ds);
+          st.v_raw.push_back(q_raw.steer_feasible_speed);
+          st.v_sm.push_back(q_sm.steer_feasible_speed);
           if (!valid) {
             ++st.invalid;
             std::fprintf(stderr, "INVALID PATH %s seed %d %s: %s\n", sname.c_str(), seed,
               v.name.c_str(), violation.c_str());
           }
+          if (!raw_valid) {
+            ++st.raw_invalid;
+            std::fprintf(stderr, "INVALID RAW PATH %s seed %d %s: %s\n", sname.c_str(), seed,
+              v.name.c_str(), raw_violation.c_str());
+          }
         }
-        csv << sname << ',' << seed << ',' << v.name << ',' << r.success << ',' << valid << ",\""
-            << (violation.empty() ? r.message : violation) << "\"," << r.time_ms << ','
-            << r.heuristic_ms << ',' << r.expansions << ',' << r.nodes << ',' << r.length << ','
-            << r.gear_switches << ',' << r.analytic << '\n';
+        csv << sname << ',' << seed << ',' << v.name << ',' << r.success << ',' << valid << ','
+            << raw_valid << ",\"" << (violation.empty() ? r.message : violation) << "\","
+            << r.time_ms << ',' << r.heuristic_ms << ',' << r.expansions << ',' << r.nodes << ','
+            << r.length << ',' << (r.raw_path.empty() ? 0.0 : r.raw_path.back().s) << ','
+            << r.gear_switches << ',' << r.analytic << ',' << r.smoothed_segments << ','
+            << r.reverted_segments << ',' << q_raw.max_abs_dkappa_ds << ','
+            << q_sm.max_abs_dkappa_ds << ',' << q_raw.steer_feasible_speed << ','
+            << q_sm.steer_feasible_speed << '\n';
       }
     }
     std::fprintf(stderr, "finished %s\n", sname.c_str());
   }
 
-  std::printf("\n%-17s %-13s %8s %8s %9s %9s %9s %9s %7s\n", "scenario", "variant", "solved",
-    "invalid", "t_med_ms", "t_p95_ms", "exp_med", "len_med", "gears");
+  std::printf("\n%-17s %-13s %8s %5s %5s %8s %8s %6s %7s %15s %15s\n", "scenario", "variant",
+    "solved", "inv", "rawinv", "t_med", "t_p95", "gears", "revert", "dk/ds raw>sm", "v_steer raw>sm");
   for (const auto & sname : scenarioNames()) {
     for (const auto & v : variants) {
       const auto & st = stats[{sname, v.name}];
-      std::printf("%-17s %-13s %4d/%-3d %8d %9.1f %9.1f %9.0f %9.1f %7.1f\n", sname.c_str(),
-        v.name.c_str(), st.ok, st.n, st.invalid, percentile(st.t, 0.5), percentile(st.t, 0.95),
-        percentile(st.exp, 0.5), percentile(st.len, 0.5), percentile(st.gears, 0.5));
+      std::printf("%-17s %-13s %4d/%-3d %5d %6d %8.1f %8.1f %6.1f %6.0f%% %6.2f > %-6.2f %6.2f > %-6.2f\n",
+        sname.c_str(), v.name.c_str(), st.ok, st.n, st.invalid, st.raw_invalid,
+        percentile(st.t, 0.5), percentile(st.t, 0.95), percentile(st.gears, 0.5),
+        st.segments ? 100.0 * st.reverted / st.segments : 0.0,
+        percentile(st.dk_raw, 0.5), percentile(st.dk_sm, 0.5),
+        percentile(st.v_raw, 0.5), percentile(st.v_sm, 0.5));
     }
     std::printf("%-17s solved by at least one variant: %zu/%d\n", sname.c_str(),
       solved_by_any[sname].size(), n_seeds);
   }
+  std::printf("\nmedians; dk/ds = max |dkappa/ds| while moving [1/m^2]; v_steer = speed [m/s] at which\n"
+    "the 0.6 rad/s steering-rate limit can follow the path's curvature changes.\n");
   std::printf("\nCSV written to %s\n", csv_path.c_str());
   return 0;
 }

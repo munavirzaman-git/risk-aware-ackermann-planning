@@ -14,6 +14,7 @@ find_package(av_core REQUIRED)
 add_library(${PROJECT_NAME} SHARED
   src/hybrid_astar.cpp
   src/scenarios.cpp
+  src/smoother.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

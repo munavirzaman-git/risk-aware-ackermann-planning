@@ -53,6 +53,9 @@ public:
   double cellDistance(int ix, int iy) const {return dist_[iy * grid_.width() + ix];}
   // Distance stored for the cell containing (x, y); 0 outside the grid.
   double distanceAt(double x, double y) const;
+  // Bilinear interpolation between cell centres (continuous, for gradient-based optimisation).
+  // Infinite cell values are capped at `cap`. Outside the grid returns 0.
+  double interpolatedDistance(double x, double y, double cap = 1e3) const;
 
 private:
   OccupancyGrid grid_;

@@ -141,6 +141,68 @@ TEST(FootprintChecker, NoFalseNegativesVsExactSAT)
   EXPECT_GT(collisions, 100);
 }
 
+// Two-stage check: still no missed collisions, far fewer false positives than circles alone.
+TEST(FootprintChecker, RefinedCheckNoFalseNegativesFewerFalsePositives)
+{
+  av_core::VehicleParams vp;
+  vp.wheelbase = 2.865;
+  vp.track_width = 1.54;
+  vp.length = 4.62;
+  vp.width = 1.82;
+  vp.rear_overhang = 0.90;
+  FootprintChecker circles(vp, 4), refined(vp, 4, 0.0, true);
+  std::mt19937 rng(11);
+  std::uniform_real_distribution<double> pos(5.0, 35.0), ang(-M_PI, M_PI), size(0.3, 2.5);
+  int collisions = 0, free_poses = 0, fp_circles = 0, fp_refined = 0;
+  for (int scene = 0; scene < 40; ++scene) {
+    OccupancyGrid g(400, 400, 0.1, 0.0, 0.0);
+    std::vector<OrientedBox> obstacles;
+    for (int i = 0; i < 12; ++i) {
+      OrientedBox b;
+      b.center = {pos(rng), pos(rng)};
+      b.yaw = ang(rng);
+      b.half_length = size(rng);
+      b.half_width = size(rng);
+      obstacles.push_back(b);
+      g.addBox(b);
+    }
+    DistanceMap dm(g);
+    for (int k = 0; k < 500; ++k) {
+      const Pose2 p{pos(rng), pos(rng), ang(rng)};
+      const OrientedBox car = av_core::vehicleBox(vp, p.x, p.y, p.yaw);
+      bool exact = false;
+      for (const auto & o : obstacles) {
+        exact = exact || av_core::intersects(car, o);
+      }
+      const bool r = refined.collides(dm, p);
+      if (exact) {
+        ++collisions;
+        ASSERT_TRUE(r) << "refined check missed a collision";
+      } else {
+        ++free_poses;
+        fp_circles += circles.collides(dm, p) ? 1 : 0;
+        fp_refined += r ? 1 : 0;
+      }
+    }
+  }
+  std::printf("[ info ] %d collisions all detected; false positives: circles %.1f %%, "
+    "refined %.1f %%\n", collisions, 100.0 * fp_circles / free_poses,
+    100.0 * fp_refined / free_poses);
+  EXPECT_LT(fp_refined, fp_circles / 3);
+}
+
+TEST(DistanceMap, InterpolationMatchesCellCentres)
+{
+  OccupancyGrid g(50, 50, 0.2, 0.0, 0.0);
+  g.setOccupied(25, 25);
+  DistanceMap dm(g);
+  const auto c = g.cellCenter(30, 25);
+  EXPECT_NEAR(dm.interpolatedDistance(c.x(), c.y()), dm.cellDistance(30, 25), 1e-12);
+  const auto c2 = g.cellCenter(31, 25);
+  EXPECT_NEAR(dm.interpolatedDistance(0.5 * (c.x() + c2.x()), c.y()),
+    0.5 * (dm.cellDistance(30, 25) + dm.cellDistance(31, 25)), 1e-12);
+}
+
 TEST(FootprintChecker, LeavingGridIsCollision)
 {
   av_core::VehicleParams vp;

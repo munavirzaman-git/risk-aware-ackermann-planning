@@ -15,7 +15,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 |---|---|---|
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
-| 3 | Hybrid A* global planner | In progress (M2 of 4) |
+| 3 | Hybrid A* global planner | In progress (M3 of 4) |
 | 4 | Frenet local planner (static obstacles) | |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
 | 6 | Trajectory optimization (CasADi) | |
@@ -120,6 +120,12 @@ Benchmark over 4 randomised scenario types x 50 seeds (raw data in `docs/results
 Zero invalid paths across 1,000 plans and five planner variants. A heuristic weight of 1.5 cut
 expansions 2-9x with no longer paths; six collision circles instead of four failed 2/50 U-turns
 because the end circles overhang the bumpers further.
+
+A two-stage collision check (circles, then the exact body rectangle against occupied cells) keeps
+the no-missed-collision guarantee while cutting false positives from 8.8 % to 2.1 %; in U-turns it
+reduced gear switches from 6 to 4 and halved planning time. A safeguarded gradient smoother lowers
+the curvature rate 3-10x, raising the speed at which the 0.6 rad/s steering-rate limit can follow
+the path from ~0.1 to ~0.3 m/s (U-turns: 0.2 to 1.95 m/s), with 0/600 invalid paths.
 
 ## License
 
