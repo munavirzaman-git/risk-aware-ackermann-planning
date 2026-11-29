@@ -83,3 +83,15 @@ RViz: obstacles, map, path with forward/reverse colouring and gear-change marker
 re-plans from the localised pose.
 
 Phase 3 complete.
+
+## Phase 4 M1 — reference path, Frenet conversions, polynomials (av_core unit tests)
+
+| Check | Result |
+|---|---|
+| Natural cubic spline: interpolation, C2 continuity, natural ends | pass (1e-7) |
+| Reference path: s = true arc length (|dr/ds| = 1), dkappa/ds vs numerical | 1e-6, 1e-5 |
+| Circle R = 30 m, ~1.5 m waypoints: curvature error (spline interpolation) | 2.0e-4 relative |
+| Projection recovers s, 2,000 points at |d| <= 4 m | 1e-6 |
+| Frenet <-> Cartesian round trip, 3,000 random states | all components 1e-6 |
+| Formula curvature/speed/accel vs numerical differentiation (lane change on S-road) | 1e-4 / 1e-5 / 1e-3 |
+| Quintic/quartic boundary conditions; exact jerk integral; quintic jerk-optimality | pass |

@@ -20,6 +20,10 @@ add_library(${PROJECT_NAME} SHARED
   src/reeds_shepp.cpp
   src/occupancy_grid.cpp
   src/footprint_checker.cpp
+  src/cubic_spline.cpp
+  src/reference_path.cpp
+  src/frenet.cpp
+  src/polynomial.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -53,6 +57,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_reeds_shepp ${PROJECT_NAME})
   ament_add_gtest(test_grid_collision test/test_grid_collision.cpp)
   target_link_libraries(test_grid_collision ${PROJECT_NAME})
+  ament_add_gtest(test_reference_path test/test_reference_path.cpp)
+  target_link_libraries(test_reference_path ${PROJECT_NAME})
+  ament_add_gtest(test_frenet test/test_frenet.cpp)
+  target_link_libraries(test_frenet ${PROJECT_NAME})
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
