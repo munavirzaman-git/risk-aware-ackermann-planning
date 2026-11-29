@@ -93,6 +93,26 @@ Visualization Manager:
         Head Radius: 0.1
       Covariance:
         Value: true
+    - Class: rviz_default_plugins/Map
+      Name: PlanningMap
+      Enabled: true
+      Topic:
+        Value: /planning/map
+        Durability Policy: Transient Local
+      Alpha: 0.4
+      Color Scheme: map
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Obstacles
+      Enabled: true
+      Topic:
+        Value: /planning/obstacles
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/MarkerArray
+      Name: GlobalPath
+      Enabled: true
+      Topic:
+        Value: /planning/global_path_markers
+        Durability Policy: Transient Local
   Global Options:
     Fixed Frame: map
     Background Color: 48; 48; 48
@@ -100,11 +120,14 @@ Visualization Manager:
   Tools:
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /goal_pose
   Views:
     Current:
       Class: rviz_default_plugins/TopDownOrtho
       Name: Current View
-      Scale: 20
-      X: 10
-      Y: 0
+      Scale: 15
+      X: 20
+      Y: 15
       Target Frame: <Fixed Frame>

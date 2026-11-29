@@ -1,6 +1,9 @@
 #include "av_global_planning/scenarios.hpp"
 
 #include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <random>
 #include <stdexcept>
 
@@ -174,6 +177,65 @@ Scenario makeScenario(const std::string & name, int seed, const av_core::Vehicle
   if (name == "u_turn") {return makeUTurn(seed, vp);}
   if (name == "random_obstacles") {return makeRandomObstacles(seed, vp);}
   throw std::invalid_argument("unknown scenario: " + name);
+}
+
+namespace
+{
+std::string num(double v)
+{
+  std::ostringstream os;
+  os << std::setprecision(17) << v;
+  std::string t = os.str();
+  if (t.find_first_of(".eEn") == std::string::npos) {
+    t += ".0";   // keep YAML values typed as double
+  }
+  return t;
+}
+
+std::string list(const std::vector<double> & v)
+{
+  std::string out = "[";
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    out += (i ? ", " : "") + num(v[i]);
+  }
+  return out + "]";
+}
+}  // namespace
+
+void writeScenarioYaml(const Scenario & s, const std::string & path, double obstacle_height)
+{
+  std::vector<double> x, y, yaw, len, wid, hgt;
+  for (const auto & o : s.obstacles) {
+    x.push_back(o.center.x());
+    y.push_back(o.center.y());
+    yaw.push_back(o.yaw);
+    len.push_back(2.0 * o.half_length);
+    wid.push_back(2.0 * o.half_width);
+    hgt.push_back(obstacle_height);
+  }
+  std::ofstream f(path);
+  if (!f) {
+    throw std::runtime_error("cannot write " + path);
+  }
+  f << "# Scenario " << s.name << " seed " << s.seed << " (exported by hybrid_astar_benchmark).\n"
+    << "# Loaded by global_planner_node (ROS parameters) and by av_simulation sim.launch.py.\n"
+    << "/**:\n  ros__parameters:\n    scenario:\n"
+    << "      name: " << s.name << "_" << s.seed << "\n"
+    << "      map:\n"
+    << "        width_m: " << num(s.grid.width() * s.grid.resolution()) << "\n"
+    << "        height_m: " << num(s.grid.height() * s.grid.resolution()) << "\n"
+    << "        resolution: " << num(s.grid.resolution()) << "\n"
+    << "        origin_x: " << num(s.grid.originX()) << "\n"
+    << "        origin_y: " << num(s.grid.originY()) << "\n"
+    << "      obstacles:\n"
+    << "        x: " << list(x) << "\n"
+    << "        y: " << list(y) << "\n"
+    << "        yaw: " << list(yaw) << "\n"
+    << "        length: " << list(len) << "\n"
+    << "        width: " << list(wid) << "\n"
+    << "        height: " << list(hgt) << "\n"
+    << "      start: " << list({s.start.x, s.start.y, s.start.yaw}) << "\n"
+    << "      goal: " << list({s.goal.x, s.goal.y, s.goal.yaw}) << "\n";
 }
 
 }  // namespace av_global_planning

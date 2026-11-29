@@ -15,8 +15,8 @@ against fixed-margin baselines with repeated, recorded experiments.
 |---|---|---|
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
-| 3 | Hybrid A* global planner | In progress (M3 of 4) |
-| 4 | Frenet local planner (static obstacles) | |
+| 3 | Hybrid A* global planner | Done |
+| 4 | Frenet local planner (static obstacles) | Next |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
 | 6 | Trajectory optimization (CasADi) | |
 | 7 | Risk-aware adaptive planning (research contribution) | |
@@ -104,7 +104,7 @@ Known limitation: Gazebo's contact model uses Coulomb friction, not a tire model
 the friction limit describes Gazebo rather than a real car. Dynamics-sensitive experiments will use
 a separate dynamic-bicycle simulator.
 
-## Phase 3 — Hybrid A* (in progress)
+## Phase 3 — Hybrid A*
 
 Reeds-Shepp paths and the conservative footprint checker are verified by unit tests (every
 Reeds-Shepp candidate integrated to its goal; no missed collisions against exact geometry).
@@ -126,6 +126,17 @@ the no-missed-collision guarantee while cutting false positives from 8.8 % to 2.
 reduced gear switches from 6 to 4 and halved planning time. A safeguarded gradient smoother lowers
 the curvature rate 3-10x, raising the speed at which the 0.6 rad/s steering-rate limit can follow
 the path from ~0.1 to ~0.3 m/s (U-turns: 0.2 to 1.95 m/s), with 0/600 invalid paths.
+
+In ROS 2, `global_planner_node` serves a `PlanRoute` action and RViz's 2D Goal Pose. One scenario
+file generates both the Gazebo world and the planner map; ROS plans reproduce the library exactly
+(length, gear changes, node expansions) on all three test scenarios.
+
+```bash
+ros2 launch av_simulation sim.launch.py \
+  scenario:=$(ros2 pkg prefix av_simulation)/share/av_simulation/scenarios/u_turn_2.yaml
+ros2 run av_global_planning plan_route_client.py \
+  $(ros2 pkg prefix av_simulation)/share/av_simulation/scenarios/u_turn_2.yaml
+```
 
 ## License
 

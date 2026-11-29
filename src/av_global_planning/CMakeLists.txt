@@ -9,8 +9,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(av_core REQUIRED)
+find_package(av_interfaces REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
-# Planner library: no ROS dependency (the ROS node comes in milestone 4).
+# Planner library: no ROS dependency; global_planner_node is a thin ROS wrapper around it.
 add_library(${PROJECT_NAME} SHARED
   src/hybrid_astar.cpp
   src/scenarios.cpp
@@ -25,6 +31,17 @@ target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core)
 add_executable(hybrid_astar_benchmark src/benchmark_main.cpp)
 target_link_libraries(hybrid_astar_benchmark ${PROJECT_NAME})
 
+add_executable(global_planner_node src/global_planner_node.cpp)
+target_link_libraries(global_planner_node
+  ${PROJECT_NAME}
+  rclcpp::rclcpp
+  rclcpp_action::rclcpp_action
+  ${av_interfaces_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
+)
+
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
@@ -32,7 +49,8 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(TARGETS hybrid_astar_benchmark DESTINATION lib/${PROJECT_NAME})
+install(TARGETS hybrid_astar_benchmark global_planner_node DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/plan_route_client.py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

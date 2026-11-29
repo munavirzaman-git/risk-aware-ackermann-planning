@@ -35,6 +35,10 @@ Scenario makeUTurn(int seed, const av_core::VehicleParams & vp);
 Scenario makeRandomObstacles(int seed, const av_core::VehicleParams & vp);
 
 std::vector<std::string> scenarioNames();
+
+// Writes the scenario as a ROS 2 parameter file (scenario.* parameters), the format loaded by
+// global_planner_node and by av_simulation's launch file (which builds the Gazebo world from it).
+void writeScenarioYaml(const Scenario & s, const std::string & path, double obstacle_height = 1.5);
 Scenario makeScenario(const std::string & name, int seed, const av_core::VehicleParams & vp);
 
 }  // namespace av_global_planning

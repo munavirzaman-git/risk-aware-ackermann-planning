@@ -3,12 +3,20 @@
 <package format="3">
   <name>av_global_planning</name>
   <version>0.1.0</version>
-  <description>Hybrid A* global planner (Reeds-Shepp analytic expansion, dual heuristic) and benchmark.</description>
+  <description>Hybrid A* global planner (Reeds-Shepp analytic expansion, dual heuristic, smoother), benchmark and ROS node.</description>
   <maintainer email="munavirzaman12@gmail.com">Munavir Zaman P K</maintainer>
   <license>Apache-2.0</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>av_core</depend>
+  <depend>av_interfaces</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
+  <depend>geometry_msgs</depend>
+  <depend>nav_msgs</depend>
+  <depend>visualization_msgs</depend>
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <test_depend>ament_cmake_gtest</test_depend>
 
   <export>

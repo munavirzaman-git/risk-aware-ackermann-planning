@@ -1,0 +1,14 @@
+# Goal
+geometry_msgs/PoseStamped goal
+bool use_current_pose        # true: start from /localization/odom; false: use `start`
+geometry_msgs/PoseStamped start
+---
+# Result
+bool success
+string message
+GlobalPath path
+float64 planning_time_ms
+int32 expansions
+---
+# Feedback
+string status

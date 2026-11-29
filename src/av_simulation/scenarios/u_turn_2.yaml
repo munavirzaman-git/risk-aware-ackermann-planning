@@ -1,0 +1,21 @@
+# Scenario u_turn seed 2 (exported by hybrid_astar_benchmark).
+# Loaded by global_planner_node (ROS parameters) and by av_simulation sim.launch.py.
+/**:
+  ros__parameters:
+    scenario:
+      name: u_turn_2
+      map:
+        width_m: 40.0
+        height_m: 20.0
+        resolution: 0.10000000000000001
+        origin_x: 0.0
+        origin_y: 0.0
+      obstacles:
+        x: [20.0, 20.0]
+        y: [3.1805942194097447, 16.819405780590255]
+        yaw: [0.0, 0.0]
+        length: [40.0, 40.0]
+        width: [6.3611884388194895, 6.3611884388194895]
+        height: [1.5, 1.5]
+      start: [17.58924518156693, 10.447730610973588, 0.0]
+      goal: [17.558743374195462, 9.8205364363781094, 3.1415926535897931]

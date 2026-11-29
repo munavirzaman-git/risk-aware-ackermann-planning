@@ -66,3 +66,20 @@ Exact refinement vs circles only (u_turn): gears 6 -> 4, t_med 98.0 -> 48.7 ms, 
 Bug found by tests and fixed: forward-only planning accepted Reeds-Shepp shots with reverse segments.
 Limitations: 10-36 % of segments keep the raw path; ~0.3 m/s steering-feasible speed -> low-speed
 manoeuvring planner; road-speed smoothness is handled by Phases 4 and 6.
+
+## Phase 3 M4 — Hybrid A* in ROS 2 (global_planner_node, scenario files, Gazebo)
+
+Scenario files (ROS parameter YAML) generate both the Gazebo world and the planner map.
+Ground truth after spawning at the parking_7 start (2.824038, 19.504385): /ground_truth/odom reports
+(2.824038, 19.504385) -> Gazebo OdometryPublisher reports world coordinates, as assumed.
+
+| Scenario | Library (benchmark --export) | ROS (/plan_route action) | Match |
+|---|---|---|---|
+| parking_7 | 25.941125 m, 0 gears, 1 exp, 296 pts | 25.941125 m, 0 gears, 1 exp, 296 pts | exact |
+| narrow_passage_3 | 34.703568 m, 1 gear, 550 exp, 379 pts | 34.703568 m, 1 gear, 550 exp, 379 pts | exact |
+| u_turn_2 | 16.176075 m, 5 gears, 4543 exp, 180 pts | 16.176075 m, 5 gears, 4543 exp, 180 pts | exact |
+
+RViz: obstacles, map, path with forward/reverse colouring and gear-change markers; 2D Goal Pose
+re-plans from the localised pose.
+
+Phase 3 complete.

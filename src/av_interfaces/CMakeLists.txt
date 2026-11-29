@@ -5,6 +5,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(builtin_interfaces REQUIRED)
+find_package(geometry_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/TrajectoryPoint.msg"
@@ -13,7 +14,10 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PredictedObject.msg"
   "msg/PredictedObjects.msg"
   "msg/VehicleCapability.msg"
-  DEPENDENCIES std_msgs builtin_interfaces
+  "msg/PathPoint.msg"
+  "msg/GlobalPath.msg"
+  "action/PlanRoute.action"
+  DEPENDENCIES std_msgs builtin_interfaces geometry_msgs
 )
 
 ament_export_dependencies(rosidl_default_runtime)

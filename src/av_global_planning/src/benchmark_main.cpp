@@ -45,13 +45,21 @@ int main(int argc, char ** argv)
 {
   int n_seeds = 50;
   std::string csv_path = "hybrid_astar_benchmark.csv";
+  std::string export_name, export_file;
+  int export_seed = 0;
   for (int i = 1; i < argc; ++i) {
-    if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) {
+    if (!std::strcmp(argv[i], "--export") && i + 3 < argc) {
+      export_name = argv[++i];
+      export_seed = std::atoi(argv[++i]);
+      export_file = argv[++i];
+    } else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) {
       n_seeds = std::atoi(argv[++i]);
     } else if (!std::strcmp(argv[i], "--csv") && i + 1 < argc) {
       csv_path = argv[++i];
     } else {
-      std::fprintf(stderr, "usage: %s [--seeds N] [--csv file.csv]\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--seeds N] [--csv file.csv]\n"
+        "       %s --export SCENARIO SEED file.yaml   (scenario: parking, narrow_passage, u_turn,"
+        " random_obstacles)\n", argv[0], argv[0]);
       return 2;
     }
   }
@@ -64,6 +72,18 @@ int main(int argc, char ** argv)
   vp.width = 1.82;
   vp.rear_overhang = 0.90;
   vp.validate();
+
+  if (!export_name.empty()) {
+    // Export one scenario for ROS/Gazebo and print the library's own plan for later comparison.
+    const Scenario s = makeScenario(export_name, export_seed, vp);
+    writeScenarioYaml(s, export_file);
+    HybridAStar planner(vp, HybridAStarConfig{});
+    const PlanResult r = planner.plan(av_core::DistanceMap(s.grid), s.start, s.goal);
+    std::printf("wrote %s\nlibrary plan: success=%d length=%.6f m gears=%d expansions=%d "
+      "points=%zu time=%.1f ms\n", export_file.c_str(), r.success, r.length, r.gear_switches,
+      r.expansions, r.path.size(), r.time_ms);
+    return r.success ? 0 : 1;
+  }
 
   std::vector<Variant> variants;
   {
