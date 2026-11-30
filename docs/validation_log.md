@@ -95,3 +95,22 @@ Phase 3 complete.
 | Frenet <-> Cartesian round trip, 3,000 random states | all components 1e-6 |
 | Formula curvature/speed/accel vs numerical differentiation (lane change on S-road) | 1e-4 / 1e-5 / 1e-3 |
 | Quintic/quartic boundary conditions; exact jerk integral; quintic jerk-optimality | pass |
+
+## Phase 4 M2 — Frenet local planner, single-cycle benchmark (50 seeds x 4 road scenarios)
+
+Raw data: docs/results/phase4_m2_frenet.csv. Hard Cartesian checks per candidate: speed, accel,
+curvature, lateral accel v^2 kappa <= 4.0 m/s^2, steering rate <= 0.6 rad/s; two-stage collision check
+(0.3 m margin, road edges rasterised); fail-safe terminal braking (4 m/s^2) from the final state.
+Independent check: exact body rectangle vs obstacles (SAT), body corners within road edges, limits.
+
+| Scenario | Solved | Behaviour | Invalid | t_med / t_p95 | Notes |
+|---|---|---|---|---|---|
+| straight | 50/50 | 50/50 | 0 | 0.96 / 1.40 ms | keeps lane at target speed |
+| curve_speed | 50/50 | 50/50 | 0 | 0.76 / 1.00 ms | worst a_y 4.00 m/s^2 (limit) |
+| blocked_lane | 50/50 | 50/50 | 0 | 1.65 / 1.70 ms | lane change; min exact clearance 0.33 m |
+| both_blocked | 50/50 | 50/50 | 0 | 2.96 / 3.31 ms | never passes; braking remains possible |
+
+Fixed during development: inevitable-collision end states (fail-safe terminal braking added),
+lane straddling, off-centre lane changes, Frenet-speed vs true-speed cost.
+Documented trade-off: in some curves the planner uses a 0.5 m in-lane inside offset to carry
+~0.25 m/s more speed under the a_y limit (cost weight k_lat_offset).

@@ -16,7 +16,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
 | 3 | Hybrid A* global planner | Done |
-| 4 | Frenet local planner (static obstacles) | Next |
+| 4 | Frenet local planner (static obstacles) | In progress (M2 of 4) |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
 | 6 | Trajectory optimization (CasADi) | |
 | 7 | Risk-aware adaptive planning (research contribution) | |
@@ -137,6 +137,16 @@ ros2 launch av_simulation sim.launch.py \
 ros2 run av_global_planning plan_route_client.py \
   $(ros2 pkg prefix av_simulation)/share/av_simulation/scenarios/u_turn_2.yaml
 ```
+
+## Phase 4 — Frenet local planner (in progress)
+
+Sampling-based Frenet planner (Werling et al. 2010) on a C2 spline reference with exact
+Frenet/Cartesian conversions. Every candidate is checked in Cartesian space against hard limits
+(lateral acceleration, steering rate, curvature, acceleration), collision-checked with the Phase 3
+two-stage checker, and must leave a collision-free braking manoeuvre from its final state.
+Single-cycle benchmark, 50 seeds per scenario: 200/200 solved with the expected behaviour
+(lane keeping, curve speed reduction at exactly the 4 m/s^2 limit, lane change around a blocked
+lane, stopping before a full blockage), 0 invalid trajectories, p95 planning time <= 3.3 ms.
 
 ## License
 

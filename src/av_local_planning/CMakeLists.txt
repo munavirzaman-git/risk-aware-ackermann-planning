@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.8)
+project(av_local_planning)
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(ament_cmake REQUIRED)
+find_package(av_core REQUIRED)
+
+# Planner library: no ROS dependency (the ROS node comes in milestone 4).
+add_library(${PROJECT_NAME} SHARED
+  src/road.cpp
+  src/road_scenarios.cpp
+  src/frenet_planner.cpp
+)
+target_include_directories(${PROJECT_NAME} PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+)
+target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core)
+
+add_executable(frenet_benchmark src/benchmark_main.cpp)
+target_link_libraries(frenet_benchmark ${PROJECT_NAME})
+
+install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(TARGETS ${PROJECT_NAME}
+  EXPORT export_${PROJECT_NAME}
+  ARCHIVE DESTINATION lib
+  LIBRARY DESTINATION lib
+  RUNTIME DESTINATION bin
+)
+install(TARGETS frenet_benchmark DESTINATION lib/${PROJECT_NAME})
+
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_frenet_planner test/test_frenet_planner.cpp TIMEOUT 120)
+  target_link_libraries(test_frenet_planner ${PROJECT_NAME})
+endif()
+
+ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(av_core)
+ament_package()
