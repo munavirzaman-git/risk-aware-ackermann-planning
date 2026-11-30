@@ -144,3 +144,11 @@ Executed limits: a_y <= 4.00 m/s^2, steering rate <= 0.61 rad/s (tolerance 0.612
 overtake and return (2 lane changes, 1 decision flip). Measurement-start noise passes into commanded
 motion (straight: a_y 0.10 -> 1.12 m/s^2). Limitation: with ideal tracking, plan-start is noise-immune
 by construction (0 resets); real tracking error is tested in M4 (controller in Gazebo).
+
+Phase 4 M3 closed-loop results table (appended separately; paste error in the entry above):
+
+| Noise (5 cm, 0.3 deg) | straight | curve | blocked | both blocked | total |
+|---|---|---|---|---|---|
+| none, either policy | 50/50 | 50/50 | 50/50 | 50/50 | 400/400 |
+| plan-start | 50/50 | 50/50 | 50/50 | 50/50 | 200/200 |
+| measurement-start | 26/50 | 8/50 | 21/50 | 22/50 | 77/200 |
