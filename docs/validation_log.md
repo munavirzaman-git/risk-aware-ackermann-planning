@@ -114,3 +114,33 @@ Fixed during development: inevitable-collision end states (fail-safe terminal br
 lane straddling, off-centre lane changes, Frenet-speed vs true-speed cost.
 Documented trade-off: in some curves the planner uses a 0.5 m in-lane inside offset to carry
 ~0.25 m/s more speed under the a_y limit (cost weight k_lat_offset).
+
+## Phase 4 M3 — closed-loop replanning (10 Hz, ideal tracking)
+
+Correction to M2: the curve scenario joined a straight directly to an arc, so the reference curvature
+jumped; following that lane at 12 m/s exceeds the steering-rate limit. The M2 "0.5 m inside offset"
+was the planner cutting this jump, not a speed/offset trade-off. Curves now use 25 m clothoid
+transitions; the planner stays centred. Blockage now = obstacle in the ego lane.
+
+Planner fixes found by closed-loop testing: zero-speed target always sampled; low-speed (< 3 m/s)
+and stopping lateral motion planned as d(s) (d(t) diverges as s_dot -> 0); adaptive stop durations
+and natural stop targets; 1 mm stop floor (was 5 cm: creeping); hold-at-rest when a zero-speed profile
+reaches standstill; present pose not collision-checked; 8 m minimum low-speed lateral length;
+lane-switch hysteresis; replanning from the previous plan with reset thresholds (0.5 m, 0.1 rad).
+
+Single cycle (re-run, 50 seeds): 200/200 solved with expected behaviour, 0 invalid, p95 <= 4.33 ms,
+curve a_y max 4.00 m/s^2. Raw data: docs/results/phase4_m3_frenet_single.csv
+
+Closed loop, 20 s runs, 50 seeds x 4 scenarios x 2 policies x 2 noise levels = 1,600 runs
+(raw data: docs/results/phase4_m3_closed_loop.csv). Zero collisions in all 1,600.
+
+| Noise (5 cm, 0.3 deg) | straight | curve | blocked | both blocked | total |
+|---|---|---|---|---|---|
+| none, either policy | 50/50 | 50/50 | 50/50 | 50/50 | 400/400 |
+| plan-start | 50/50 | 50/50 | 50/50 | 50/50 | 200/200 |
+| measurement-start | 26/50 | 8/50 | 21/50 | 22/50 | 77/200 |
+
+Executed limits: a_y <= 4.00 m/s^2, steering rate <= 0.61 rad/s (tolerance 0.612). Blocked lane:
+overtake and return (2 lane changes, 1 decision flip). Measurement-start noise passes into commanded
+motion (straight: a_y 0.10 -> 1.12 m/s^2). Limitation: with ideal tracking, plan-start is noise-immune
+by construction (0 resets); real tracking error is tested in M4 (controller in Gazebo).

@@ -20,21 +20,39 @@ Road straightRoad(double length)
   return Road{av_core::ReferencePath(wp), 2, 3.5};
 }
 
-// Straight approach, then a left arc of radius R through `angle`, then straight again.
-Road curveRoad(double R, double angle)
+// Straight approach, clothoid transition (curvature rising linearly 0 -> 1/R over `spiral` metres),
+// circular arc, clothoid back to 0, straight exit; total heading change `angle` (left turn).
+// The transitions matter: joining a straight directly to an arc makes the road's own curvature jump,
+// and following such a lane at speed demands an infinite steering rate.
+Road curveRoad(double R, double angle, double extra)
 {
-  std::vector<Vec> wp;
-  const double l0 = 80.0, l1 = 60.0, ds = 1.0;
-  for (double s = 0.0; s < l0; s += ds) {
-    wp.emplace_back(s, 0.0);
-  }
-  for (double a = 0.0; a < angle; a += ds / R) {
-    wp.emplace_back(l0 + R * std::sin(a), R * (1.0 - std::cos(a)));
-  }
-  const Vec end(l0 + R * std::sin(angle), R * (1.0 - std::cos(angle)));
-  const Vec dir(std::cos(angle), std::sin(angle));
-  for (double s = 0.0; s <= l1; s += ds) {
-    wp.push_back(end + s * dir);
+  const double l0 = 80.0, l1 = 60.0 + extra, spiral = 25.0;
+  const double arc = R * angle - spiral;   // spirals turn spiral / (2R) each
+  const double total = l0 + spiral + arc + spiral + l1;
+  auto kappa = [&](double s) {
+      if (s < l0) {return 0.0;}
+      s -= l0;
+      if (s < spiral) {return s / (spiral * R);}
+      s -= spiral;
+      if (s < arc) {return 1.0 / R;}
+      s -= arc;
+      if (s < spiral) {return (1.0 - s / spiral) / R;}
+      return 0.0;
+    };
+  std::vector<Vec> wp{Vec(0.0, 0.0)};
+  double x = 0.0, y = 0.0, th = 0.0;
+  const double h = 0.05;
+  double next = 1.0;
+  for (double s = 0.0; s < total - 1e-9; s += h) {
+    const double km = kappa(s + 0.5 * h);           // midpoint rule for heading and position
+    const double thm = th + 0.5 * h * km;
+    x += h * std::cos(thm);
+    y += h * std::sin(thm);
+    th += h * km;
+    if (s + h >= next - 1e-9) {
+      wp.emplace_back(x, y);
+      next += 1.0;
+    }
   }
   return Road{av_core::ReferencePath(wp), 2, 3.5};
 }
@@ -69,13 +87,14 @@ std::vector<std::string> roadScenarioNames()
   return {"straight", "curve_speed", "blocked_lane", "both_blocked"};
 }
 
-RoadScenario makeRoadScenario(const std::string & name, int seed, const av_core::VehicleParams & vp)
+RoadScenario makeRoadScenario(
+  const std::string & name, int seed, const av_core::VehicleParams & vp, double extra)
 {
   std::mt19937 rng(seed);
   std::uniform_real_distribution<double> u(0.0, 1.0);
   (void)vp;
   if (name == "straight") {
-    Road road = straightRoad(300.0);
+    Road road = straightRoad(300.0 + extra);
     const int lane = u(rng) < 0.5 ? 0 : 1;
     const double v = 8.0 + 6.0 * u(rng);
     RoadScenario sc{name, seed, road, {}, egoAt(road, 10.0, road.laneCenter(lane) + 0.4 * (u(rng) - 0.5), v),
@@ -85,14 +104,14 @@ RoadScenario makeRoadScenario(const std::string & name, int seed, const av_core:
   if (name == "curve_speed") {
     // Entering a curve at a speed that would exceed the lateral-acceleration limit.
     const double R = 35.0 + 15.0 * u(rng);
-    Road road = curveRoad(R, M_PI / 2);
+    Road road = curveRoad(R, M_PI / 2, extra);
     const double v = 14.0 + 1.0 * u(rng);
     RoadScenario sc{name, seed, road, {}, egoAt(road, 40.0 + 10.0 * u(rng), 0.0, v),
       v, 0, Expected::KeepLane, 0, 0.0};
     return sc;
   }
   if (name == "blocked_lane") {
-    Road road = straightRoad(300.0);
+    Road road = straightRoad(300.0 + extra);
     const int lane = u(rng) < 0.5 ? 0 : 1;
     const double v = 8.0 + 4.0 * u(rng);
     const double s_obs = 10.0 + 30.0 + 15.0 * u(rng);
@@ -101,7 +120,7 @@ RoadScenario makeRoadScenario(const std::string & name, int seed, const av_core:
     return sc;
   }
   if (name == "both_blocked") {
-    Road road = straightRoad(300.0);
+    Road road = straightRoad(300.0 + extra);
     const int lane = u(rng) < 0.5 ? 0 : 1;
     const double v = 6.0 + 4.0 * u(rng);
     const double s_obs = 10.0 + 35.0 + 15.0 * u(rng);
@@ -109,7 +128,7 @@ RoadScenario makeRoadScenario(const std::string & name, int seed, const av_core:
     RoadScenario sc{name, seed, road,
       {carAt(road, s_obs, road.laneCenter(0)), carAt(road, s_obs + stagger, road.laneCenter(1))},
       egoAt(road, 10.0, road.laneCenter(lane), v), 12.0, lane, Expected::Stop, lane,
-      s_obs + std::min(0.0, stagger) - 2.3};
+      (lane == 0 ? s_obs : s_obs + stagger) - 2.3};   // rear face of the obstacle in the ego lane
     return sc;
   }
   throw std::invalid_argument("unknown road scenario: " + name);

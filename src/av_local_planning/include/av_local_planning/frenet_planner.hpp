@@ -1,5 +1,6 @@
 #pragma once
 
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -28,8 +29,19 @@ struct FrenetPlannerConfig
   double edge_margin{1.0};                         // [m] targets stay this far inside the edges
   int speed_samples{13};                           // v1 = v_target - k * speed_step, k = 0..n-1
   double speed_step{0.5};                          // [m/s] (Frenet speed s_dot; see cost below)
-  std::vector<double> stop_durations{4.0, 6.0};    // [s]
+  std::vector<double> stop_durations{1.5, 2.5, 4.0, 6.0};   // [s] plus adaptive ones (see below)
+  // Adaptive stop durations: T = f * 2 ds / v0 (constant-deceleration time to cover ds), so the
+  // set of stop profiles keeps matching the situation as the stop point gets closer.
+  std::vector<double> stop_duration_factors{1.0, 1.25, 1.6};
   double stop_buffer{3.0};                         // [m] front bumper to obstacle when stopped
+  std::vector<double> natural_stop_decels{1.5, 3.0};  // [m/s^2] extra stop targets s0 + v0^2/(2b)
+  // Low-speed mode (Werling et al. 2010): below this speed, and for every stopping candidate, lateral
+  // motion is planned against distance, d(s), instead of time, d(t). The time form needs
+  // d' = d_dot / s_dot, which diverges as the vehicle slows down.
+  double low_speed{3.0};                           // [m/s]
+  double min_lateral_length{8.0};                  // [m] low-speed lateral corrections span at least
+                                                   // this distance (the vehicle may stop before the
+                                                   // end, slightly angled, rather than over-steer)
   double max_lat_accel{4.0};                       // [m/s^2] capability limit (Phase 7 adapts it)
   double steer_rate_tolerance{1.02};
   // Fail-safe terminal condition: from the trajectory's final state, braking at this deceleration
@@ -45,6 +57,9 @@ struct FrenetPlannerConfig
   double k_time{0.1};
   double k_lat_offset{10.0};
   double k_lane_change{5.0};
+  // Decision hysteresis: cost of choosing a different target lane than the previous cycle did.
+  // Without it, near-equal candidates swap from cycle to cycle under small state noise.
+  double k_switch{3.0};
   double k_speed{1.0};
   double k_lat{1.0};
   double k_lon{1.0};
@@ -88,10 +103,11 @@ class FrenetPlanner
 public:
   FrenetPlanner(const av_core::VehicleParams & vp, const Road & road, const FrenetPlannerConfig & cfg);
 
+  // previous_target_d: lateral target chosen in the previous cycle (NaN = none) for hysteresis.
   FrenetPlanResult plan(
     const av_core::CartesianState & ego, const av_core::DistanceMap & map,
     const std::vector<av_core::OrientedBox> & obstacles, double target_speed,
-    int preferred_lane) const;
+    int preferred_lane, double previous_target_d = std::numeric_limits<double>::quiet_NaN()) const;
 
   const av_core::FootprintChecker & checker() const {return checker_;}
   const FrenetPlannerConfig & config() const {return cfg_;}

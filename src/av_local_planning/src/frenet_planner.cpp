@@ -89,7 +89,8 @@ struct LonProfile
 
 FrenetPlanResult FrenetPlanner::plan(
   const CartesianState & ego, const av_core::DistanceMap & map,
-  const std::vector<av_core::OrientedBox> & obstacles, double target_speed, int preferred_lane) const
+  const std::vector<av_core::OrientedBox> & obstacles, double target_speed, int preferred_lane,
+  double previous_target_d) const
 {
   using Clock = std::chrono::steady_clock;
   const auto t0 = Clock::now();
@@ -107,6 +108,7 @@ FrenetPlanResult FrenetPlanner::plan(
   const double d_dot0 = f0.d_p * f0.s_d;
   const double d_ddot0 = f0.d_pp * f0.s_d * f0.s_d + f0.d_p * f0.s_dd;
   const int pref_lane = std::clamp(preferred_lane, 0, road_.lanes - 1);
+  const int prev_lane = std::isfinite(previous_target_d) ? road_.laneOf(previous_target_d) : -1;
 
   // Stop target: in front of the nearest obstacle ahead that overlaps the road.
   double s_stop = -1.0;
@@ -154,23 +156,39 @@ FrenetPlanResult FrenetPlanner::plan(
       c.t_lon = lon.T;
       c.v1 = v1;
       c.stop = lon.kind == Lon::Stop;
-      const QuinticPolynomial lat(f0.d, d_dot0, d_ddot0, d1, 0.0, 0.0, t_lat);
+      // Lateral profile: time domain d(t) at speed; arc-length domain d(s) at low speed / stopping.
+      const bool spatial = lon.kind == Lon::Stop || f0.s_d < cfg_.low_speed;
+      double sd_tmp, sdd_tmp;
+      const double lat_len = spatial ?
+        std::max(cfg_.min_lateral_length,
+        std::min(lon.s_at(t_lat, sd_tmp, sdd_tmp), lon.s_at(lon.T, sd_tmp, sdd_tmp)) - f0.s) : 1.0;
+      const QuinticPolynomial lat = spatial ?
+        QuinticPolynomial(f0.d, f0.d_p, f0.d_pp, d1, 0.0, 0.0, lat_len) :
+        QuinticPolynomial(f0.d, d_dot0, d_ddot0, d1, 0.0, 0.0, t_lat);
       const int lane = road_.laneOf(d1);
       const double off = d1 - road_.laneCenter(lane);
       const double j_lat = cfg_.k_jerk * lat.jerkSquaredIntegral() + cfg_.k_time * t_lat +
-        cfg_.k_lat_offset * off * off + (lane != pref_lane ? cfg_.k_lane_change : 0.0);
+        cfg_.k_lat_offset * off * off + (lane != pref_lane ? cfg_.k_lane_change : 0.0) +
+        (prev_lane >= 0 && lane != prev_lane ? cfg_.k_switch : 0.0);
       c.points.reserve(n_steps + 1);
+      // Braking to a standstill: once a zero-speed profile reaches s_dot = 0 the vehicle stays
+      // stopped (brakes hold; deceleration cannot make it reverse). This can only end the motion
+      // earlier than the polynomial would, i.e. it errs on the safe side.
+      const bool to_rest = v1 <= 0.0;
+      bool at_rest = false;
+      double s_rest = 0.0;
       for (int i = 0; i <= n_steps; ++i) {
         const double t = i * cfg_.dt;
         FrenetState f;
         f.s = lon.s_at(t, f.s_d, f.s_dd);
-        double d_d = 0.0, d_dd = 0.0;
-        if (t <= t_lat) {
-          f.d = lat.p(t);
-          d_d = lat.dp(t);
-          d_dd = lat.ddp(t);
-        } else {
-          f.d = d1;
+        if (to_rest && !at_rest && i > 0 && f.s_d <= 1e-6) {
+          at_rest = true;
+          s_rest = std::min(f.s, c.points.back().s);
+        }
+        if (at_rest) {
+          f.s = s_rest;
+          f.s_d = 0.0;
+          f.s_dd = 0.0;
         }
         if (f.s_d < -1e-6) {
           c.reject_reason = "reverses";
@@ -180,15 +198,34 @@ FrenetPlanResult FrenetPlanner::plan(
           c.reject_reason = "leaves road reference";
           return c;
         }
-        if (f.s_d < 1e-3) {
-          if (std::abs(d_d) > 1e-3) {
-            c.reject_reason = "lateral motion while stopped";
-            return c;
+        if (spatial) {
+          const double sig = f.s - f0.s;
+          if (sig <= lat_len) {
+            f.d = lat.p(sig);
+            f.d_p = lat.dp(sig);
+            f.d_pp = lat.ddp(sig);
+          } else {
+            f.d = d1;
           }
-          f.d_p = 0.0;
-          f.d_pp = 0.0;
         } else {
-          av_core::lateralTimeToSpatial(f.s_d, f.s_dd, d_d, d_dd, f.d_p, f.d_pp);
+          double d_d = 0.0, d_dd = 0.0;
+          if (t <= t_lat) {
+            f.d = lat.p(t);
+            d_d = lat.dp(t);
+            d_dd = lat.ddp(t);
+          } else {
+            f.d = d1;
+          }
+          if (f.s_d < 1e-3) {
+            if (std::abs(d_d) > 1e-3) {
+              c.reject_reason = "lateral motion while stopped";
+              return c;
+            }
+            f.d_p = 0.0;
+            f.d_pp = 0.0;
+          } else {
+            av_core::lateralTimeToSpatial(f.s_d, f.s_dd, d_d, d_dd, f.d_p, f.d_pp);
+          }
         }
         CartesianState cs;
         try {
@@ -233,22 +270,52 @@ FrenetPlanResult FrenetPlanner::plan(
 
   for (double t_lat : cfg_.lat_durations) {
     for (double d1 : d_targets) {
+      // Speed targets: v_target - k * step, plus 0 ("come to / stay at rest"), which must always
+      // exist so that a vehicle stopped in front of a blockage has a way to stay stopped.
+      std::vector<double> speeds;
       for (int k = 0; k < cfg_.speed_samples; ++k) {
         const double v1 = std::max(0.0, target_speed - k * cfg_.speed_step);
-        LonProfile lon{Lon::Keep, t_lat, QuarticPolynomial(f0.s, f0.s_d, f0.s_dd, v1, 0.0, t_lat),
-          QuinticPolynomial(0, 0, 0, 1, 0, 0, 1)};
-        res.candidates.push_back(build(d1, t_lat, lon, v1));
+        speeds.push_back(v1);
         if (v1 <= 0.0) {
           break;
         }
       }
-      if (s_stop > f0.s + 0.5) {
-        for (double t_stop : cfg_.stop_durations) {
-          if (t_lat > t_stop) {
-            continue;   // lateral motion must be complete before the vehicle stops
-          }
+      if (speeds.back() > 0.0) {
+        speeds.push_back(0.0);
+      }
+      for (double v1 : speeds) {
+        LonProfile lon{Lon::Keep, t_lat, QuarticPolynomial(f0.s, f0.s_d, f0.s_dd, v1, 0.0, t_lat),
+          QuinticPolynomial(0, 0, 0, 1, 0, 0, 1)};
+        res.candidates.push_back(build(d1, t_lat, lon, v1));
+      }
+      // Stop candidates: to the obstacle stop point (if ahead) and to "natural" stopping points
+      // (s0 + v0^2 / 2b) so that the final approach and coming to rest are always representable.
+      std::vector<double> stop_targets;
+      if (s_stop > f0.s + 0.01) {
+        stop_targets.push_back(s_stop);
+      }
+      // Natural stopping points: a vehicle must be able to stop where it physically can; whether
+      // that point is safe is decided by the collision check, not by comparing it with s_stop.
+      // Offered when stopping is relevant: an obstacle ahead, or already at low speed.
+      if (s_stop > 0.0 || f0.s_d < cfg_.low_speed) {
+        std::vector<double> decels = cfg_.natural_stop_decels;
+        if (f0.s_dd < -0.1) {
+          decels.push_back(-f0.s_dd);   // the deceleration already in progress
+        }
+        for (double b : decels) {
+          stop_targets.push_back(f0.s + std::max(1e-3, f0.s_d * f0.s_d / (2.0 * b)));
+        }
+      }
+      const bool lat_moves = std::abs(d1 - f0.d) > 1e-3 || std::abs(d_dot0) > 1e-3;
+      for (double s1 : stop_targets) {
+        std::vector<double> durations = cfg_.stop_durations;
+        for (double f : cfg_.stop_duration_factors) {
+          durations.push_back(std::clamp(f * 2.0 * (s1 - f0.s) / std::max(f0.s_d, 0.1), 0.3, 8.0));
+        }
+        for (double t_stop : durations) {
+          (void)lat_moves;   // stop candidates use the arc-length lateral form: no timing constraint
           LonProfile lon{Lon::Stop, t_stop, QuarticPolynomial(0, 0, 0, 0, 0, 1),
-            QuinticPolynomial(f0.s, f0.s_d, f0.s_dd, s_stop, 0.0, 0.0, t_stop)};
+            QuinticPolynomial(f0.s, f0.s_d, f0.s_dd, s1, 0.0, 0.0, t_stop)};
           res.candidates.push_back(build(d1, t_lat, lon, 0.0));
         }
       }
@@ -271,7 +338,10 @@ FrenetPlanResult FrenetPlanner::plan(
     Candidate & c = res.candidates[idx];
     ++res.n_collision_checked;
     bool free = true;
-    for (const auto & p : c.points) {
+    // The first sample is the present state, which no plan can change: check the future only, so a
+    // vehicle already inside the safety margin can still plan its way back out of it.
+    for (std::size_t i = 1; i < c.points.size(); ++i) {
+      const auto & p = c.points[i];
       if (checker_.collides(map, av_core::Pose2{p.x, p.y, p.yaw})) {
         free = false;
         break;

@@ -25,10 +25,13 @@ struct RoadScenario
   int preferred_lane{0};
   Expected expected{Expected::KeepLane};
   int ego_lane{0};
-  double obstacle_s{0.0};   // nearest blocking obstacle (rear face) along the reference, if any
+  double obstacle_s{0.0};   // rear face (along the reference) of the blocking obstacle in the ego lane
 };
 
 std::vector<std::string> roadScenarioNames();
-RoadScenario makeRoadScenario(const std::string & name, int seed, const av_core::VehicleParams & vp);
+// extra_length appends straight road at the end (closed-loop runs drive further than one horizon);
+// 0 reproduces the single-cycle benchmark geometry exactly.
+RoadScenario makeRoadScenario(
+  const std::string & name, int seed, const av_core::VehicleParams & vp, double extra_length = 0.0);
 
 }  // namespace av_local_planning

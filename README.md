@@ -16,7 +16,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
 | 3 | Hybrid A* global planner | Done |
-| 4 | Frenet local planner (static obstacles) | In progress (M2 of 4) |
+| 4 | Frenet local planner (static obstacles) | In progress (M3 of 4) |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
 | 6 | Trajectory optimization (CasADi) | |
 | 7 | Risk-aware adaptive planning (research contribution) | |
@@ -146,7 +146,11 @@ Frenet/Cartesian conversions. Every candidate is checked in Cartesian space agai
 two-stage checker, and must leave a collision-free braking manoeuvre from its final state.
 Single-cycle benchmark, 50 seeds per scenario: 200/200 solved with the expected behaviour
 (lane keeping, curve speed reduction at exactly the 4 m/s^2 limit, lane change around a blocked
-lane, stopping before a full blockage), 0 invalid trajectories, p95 planning time <= 3.3 ms.
+lane, stopping before a full blockage), 0 invalid trajectories, p95 planning time <= 4.3 ms.
+
+Closed-loop replanning at 10 Hz (1,600 runs of 20 s): zero collisions; replanning from the
+previous plan completed 200/200 noisy runs versus 77/200 when replanning from the raw
+measurement, where localisation noise drove decision flips and failures.
 
 ## License
 

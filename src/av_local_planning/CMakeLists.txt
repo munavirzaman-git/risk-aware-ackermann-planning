@@ -15,6 +15,7 @@ add_library(${PROJECT_NAME} SHARED
   src/road.cpp
   src/road_scenarios.cpp
   src/frenet_planner.cpp
+  src/closed_loop.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -24,6 +25,8 @@ target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core)
 
 add_executable(frenet_benchmark src/benchmark_main.cpp)
 target_link_libraries(frenet_benchmark ${PROJECT_NAME})
+add_executable(frenet_closed_loop src/closed_loop_main.cpp)
+target_link_libraries(frenet_closed_loop ${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
@@ -32,12 +35,14 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(TARGETS frenet_benchmark DESTINATION lib/${PROJECT_NAME})
+install(TARGETS frenet_benchmark frenet_closed_loop DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_frenet_planner test/test_frenet_planner.cpp TIMEOUT 120)
   target_link_libraries(test_frenet_planner ${PROJECT_NAME})
+  ament_add_gtest(test_closed_loop test/test_closed_loop.cpp TIMEOUT 300)
+  target_link_libraries(test_closed_loop ${PROJECT_NAME})
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
