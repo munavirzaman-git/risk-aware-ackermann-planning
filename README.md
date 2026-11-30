@@ -148,15 +148,6 @@ Single-cycle benchmark, 50 seeds per scenario: 200/200 solved with the expected 
 (lane keeping, curve speed reduction at exactly the 4 m/s^2 limit, lane change around a blocked
 lane, stopping before a full blockage), 0 invalid trajectories, p95 planning time <= 3.3 ms.
 
-## Phase 4 — Frenet local planner (in progress)
-
-Sampling-based Frenet planner (Werling et al. 2010) on a C2 spline reference with exact
-Frenet/Cartesian conversions. Every candidate is checked in Cartesian space against hard limits
-(lateral acceleration, steering rate, curvature, acceleration), collision-checked with the Phase 3
-two-stage checker, and must leave a collision-free braking manoeuvre from its final state.
-Single-cycle benchmark, 50 seeds per scenario: 200/200 solved with the expected behaviour,
-0 invalid trajectories, p95 planning time <= 3.3 ms.
-
 ## License
 
 Apache-2.0
