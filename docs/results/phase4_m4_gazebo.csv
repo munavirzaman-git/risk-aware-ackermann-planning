@@ -1,0 +1,5 @@
+road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,cte_p95,min_clearance,collision_samples,fallbacks
+straight_2,reached end of road,45.94,511.00,12.000,12.081,0.0995,0.2343,0.1943,nan,0,0
+curve_speed_3,reached end of road,32.40,401.00,14.744,14.873,0.1632,0.3591,0.3148,nan,0,0
+blocked_lane_3,reached end of road,46.14,511.00,12.000,12.045,0.1051,0.2343,0.1942,0.554,0,0
+both_blocked_2,stopped for 5 s,23.44,40.00,0.017,6.079,0.0346,0.0833,0.0778,3.592,0,0

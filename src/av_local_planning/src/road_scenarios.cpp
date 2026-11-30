@@ -1,6 +1,9 @@
 #include "av_local_planning/road_scenarios.hpp"
 
 #include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <random>
 #include <stdexcept>
 
@@ -132,6 +135,72 @@ RoadScenario makeRoadScenario(
     return sc;
   }
   throw std::invalid_argument("unknown road scenario: " + name);
+}
+
+namespace
+{
+std::string num(double v)
+{
+  std::ostringstream os;
+  os << std::setprecision(12) << v;
+  std::string t = os.str();
+  if (t.find_first_of(".eEn") == std::string::npos) {
+    t += ".0";
+  }
+  return t;
+}
+std::string list(const std::vector<double> & v)
+{
+  std::string out = "[";
+  for (std::size_t i = 0; i < v.size(); ++i) {
+    out += (i ? ", " : "") + num(v[i]);
+  }
+  return out + "]";
+}
+}  // namespace
+
+void writeRoadScenarioYaml(const RoadScenario & sc, const std::string & path, double obstacle_height)
+{
+  std::vector<double> wx, wy;
+  const double L = sc.road.ref.length();
+  for (double s = 0.0; s < L; s += 1.0) {
+    const auto r = sc.road.ref.at(s);
+    wx.push_back(r.x);
+    wy.push_back(r.y);
+  }
+  const auto e = sc.road.ref.at(L);
+  wx.push_back(e.x);
+  wy.push_back(e.y);
+  std::ofstream f(path);
+  if (!f) {
+    throw std::runtime_error("cannot write " + path);
+  }
+  f << "# Road scenario " << sc.name << " seed " << sc.seed << " (exported by frenet_benchmark).\n"
+    << "# Loaded by local_planner_node (ROS parameters) and by av_simulation sim.launch.py.\n"
+    << "/**:\n  ros__parameters:\n    road:\n"
+    << "      name: " << sc.name << "_" << sc.seed << "\n"
+    << "      lanes: " << sc.road.lanes << "\n"
+    << "      lane_width: " << num(sc.road.lane_width) << "\n"
+    << "      target_speed: " << num(sc.target_speed) << "\n"
+    << "      preferred_lane: " << sc.preferred_lane << "\n"
+    << "      start: " << list({sc.ego.x, sc.ego.y, sc.ego.theta, sc.ego.v}) << "\n"
+    << "      x: " << list(wx) << "\n"
+    << "      y: " << list(wy) << "\n";
+  if (!sc.obstacles.empty()) {   // empty arrays cannot be typed by ROS parameters: omit them
+    std::vector<double> ox, oy, oyaw, ol, ow, oh;
+    for (const auto & o : sc.obstacles) {
+      ox.push_back(o.center.x());
+      oy.push_back(o.center.y());
+      oyaw.push_back(o.yaw);
+      ol.push_back(2.0 * o.half_length);
+      ow.push_back(2.0 * o.half_width);
+      oh.push_back(obstacle_height);
+    }
+    f << "      obstacles:\n"
+      << "        x: " << list(ox) << "\n" << "        y: " << list(oy) << "\n"
+      << "        yaw: " << list(oyaw) << "\n" << "        length: " << list(ol) << "\n"
+      << "        width: " << list(ow) << "\n" << "        height: " << list(oh) << "\n";
+  }
 }
 
 }  // namespace av_local_planning

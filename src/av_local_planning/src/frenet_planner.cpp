@@ -283,6 +283,12 @@ FrenetPlanResult FrenetPlanner::plan(
       if (speeds.back() > 0.0) {
         speeds.push_back(0.0);
       }
+      for (double f : cfg_.reachable_fractions) {
+        const double v_reach = std::min(target_speed, f0.s_d + f * vp_.max_accel * t_lat);
+        if (std::none_of(speeds.begin(), speeds.end(), [&](double v) {return std::abs(v - v_reach) < 0.05;})) {
+          speeds.push_back(v_reach);
+        }
+      }
       for (double v1 : speeds) {
         LonProfile lon{Lon::Keep, t_lat, QuarticPolynomial(f0.s, f0.s_d, f0.s_dd, v1, 0.0, t_lat),
           QuinticPolynomial(0, 0, 0, 1, 0, 0, 1)};

@@ -9,8 +9,13 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(av_core REQUIRED)
+find_package(av_interfaces REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 
-# Planner library: no ROS dependency (the ROS node comes in milestone 4).
+# Planner library: no ROS dependency; local_planner_node is a thin ROS wrapper around it.
 add_library(${PROJECT_NAME} SHARED
   src/road.cpp
   src/road_scenarios.cpp
@@ -35,7 +40,16 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(TARGETS frenet_benchmark frenet_closed_loop DESTINATION lib/${PROJECT_NAME})
+add_executable(local_planner_node src/local_planner_node.cpp)
+target_link_libraries(local_planner_node
+  ${PROJECT_NAME}
+  rclcpp::rclcpp
+  ${av_interfaces_TARGETS}
+  ${nav_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
+)
+install(TARGETS frenet_benchmark frenet_closed_loop local_planner_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

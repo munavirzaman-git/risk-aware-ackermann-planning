@@ -29,6 +29,10 @@ struct FrenetPlannerConfig
   double edge_margin{1.0};                         // [m] targets stay this far inside the edges
   int speed_samples{13};                           // v1 = v_target - k * speed_step, k = 0..n-1
   double speed_step{0.5};                          // [m/s] (Frenet speed s_dot; see cost below)
+  // Reachable speed targets: v0 + f * max_accel * T (capped at the target speed). Without them, a
+  // vehicle far below its target speed (e.g. starting from rest) may have no feasible accelerating
+  // candidate, because every target-relative sample needs more than max_accel to reach in T.
+  std::vector<double> reachable_fractions{0.3, 0.5, 0.7};
   std::vector<double> stop_durations{1.5, 2.5, 4.0, 6.0};   // [s] plus adaptive ones (see below)
   // Adaptive stop durations: T = f * 2 ds / v0 (constant-deceleration time to cover ds), so the
   // set of stop profiles keeps matching the situation as the stop point gets closer.

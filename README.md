@@ -16,8 +16,8 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 1 | Requirements, architecture, core library (`av_core`), interfaces | Done |
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
 | 3 | Hybrid A* global planner | Done |
-| 4 | Frenet local planner (static obstacles) | In progress (M3 of 4) |
-| 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | |
+| 4 | Frenet local planner (static obstacles) | Done |
+| 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Next |
 | 6 | Trajectory optimization (CasADi) | |
 | 7 | Risk-aware adaptive planning (research contribution) | |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | |
@@ -138,7 +138,7 @@ ros2 run av_global_planning plan_route_client.py \
   $(ros2 pkg prefix av_simulation)/share/av_simulation/scenarios/u_turn_2.yaml
 ```
 
-## Phase 4 — Frenet local planner (in progress)
+## Phase 4 — Frenet local planner
 
 Sampling-based Frenet planner (Werling et al. 2010) on a C2 spline reference with exact
 Frenet/Cartesian conversions. Every candidate is checked in Cartesian space against hard limits
@@ -151,6 +151,12 @@ lane, stopping before a full blockage), 0 invalid trajectories, p95 planning tim
 Closed-loop replanning at 10 Hz (1,600 runs of 20 s): zero collisions; replanning from the
 previous plan completed 200/200 noisy runs versus 77/200 when replanning from the raw
 measurement, where localisation noise drove decision flips and failures.
+
+In Gazebo the full chain (localisation, Frenet planner at 10 Hz, Pure Pursuit at 50 Hz) drives
+four road scenarios from rest with zero collisions and zero planner fallbacks: lane keeping,
+curve speed reduction, overtaking a blocked lane with 0.55 m exact clearance, and stopping
+3.59 m before a full blockage; truth-vs-plan cross-track error 0.04-0.16 m RMS. Reproduce with
+`bash src/av_simulation/scripts/run_phase4_validation.sh`.
 
 ## License
 

@@ -51,13 +51,21 @@ int main(int argc, char ** argv)
 {
   int n_seeds = 50;
   std::string csv_path = "frenet_benchmark.csv";
+  std::string export_name, export_file;
+  int export_seed = 0;
   for (int i = 1; i < argc; ++i) {
-    if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) {
+    if (!std::strcmp(argv[i], "--export") && i + 3 < argc) {
+      export_name = argv[++i];
+      export_seed = std::atoi(argv[++i]);
+      export_file = argv[++i];
+    } else if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) {
       n_seeds = std::atoi(argv[++i]);
     } else if (!std::strcmp(argv[i], "--csv") && i + 1 < argc) {
       csv_path = argv[++i];
     } else {
-      std::fprintf(stderr, "usage: %s [--seeds N] [--csv file.csv]\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--seeds N] [--csv file.csv]\n"
+        "       %s --export SCENARIO SEED file.yaml   (road extended by 300 m for driving)\n",
+        argv[0], argv[0]);
       return 2;
     }
   }
@@ -69,6 +77,13 @@ int main(int argc, char ** argv)
   vp.rear_overhang = 0.90;
   vp.validate();
   const FrenetPlannerConfig cfg;
+  if (!export_name.empty()) {
+    const RoadScenario sc = makeRoadScenario(export_name, export_seed, vp, 300.0);
+    writeRoadScenarioYaml(sc, export_file);
+    std::printf("wrote %s (%s, seed %d, road %.0f m, %zu obstacles)\n", export_file.c_str(),
+      export_name.c_str(), export_seed, sc.road.ref.length(), sc.obstacles.size());
+    return 0;
+  }
 
   std::ofstream csv(csv_path);
   csv << "scenario,seed,success,behaviour_ok,valid,message,time_ms,candidates,kinematic_ok,"

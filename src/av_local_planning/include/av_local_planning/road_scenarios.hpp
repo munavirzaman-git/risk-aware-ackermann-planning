@@ -29,6 +29,11 @@ struct RoadScenario
 };
 
 std::vector<std::string> roadScenarioNames();
+
+// Writes the scenario as a ROS 2 parameter file (road.* parameters): lane-0 reference waypoints
+// (sampled every 1 m from the reference), lanes, obstacles, start pose and speed, target speed.
+// Loaded by local_planner_node and by av_simulation's launch file (which builds the Gazebo world).
+void writeRoadScenarioYaml(const RoadScenario & sc, const std::string & path, double obstacle_height = 1.5);
 // extra_length appends straight road at the end (closed-loop runs drive further than one horizon);
 // 0 reproduces the single-cycle benchmark geometry exactly.
 RoadScenario makeRoadScenario(

@@ -144,3 +144,29 @@ Executed limits: a_y <= 4.00 m/s^2, steering rate <= 0.61 rad/s (tolerance 0.612
 overtake and return (2 lane changes, 1 decision flip). Measurement-start noise passes into commanded
 motion (straight: a_y 0.10 -> 1.12 m/s^2). Limitation: with ideal tracking, plan-start is noise-immune
 by construction (0 resets); real tracking error is tested in M4 (controller in Gazebo).
+
+## Phase 4 M4 — local planner in ROS 2 + Gazebo with Pure Pursuit (final code version)
+
+Bug found in Gazebo and fixed: speed samples were only target-relative, so starting from rest with a
+14.8 m/s target left no feasible accelerating candidate (car stayed stopped). Added reachable speed
+targets v0 + f * a_max * T, f in {0.3, 0.5, 0.7}. All results below are from this final code.
+
+Single cycle (50 seeds): 200/200 solved, expected behaviour 200/200, 0 invalid, p95 <= 4.46 ms,
+curve a_y max 4.00 m/s^2. Raw: docs/results/phase4_m4_frenet_single.csv
+Closed loop (1,600 runs): 0 collisions; noise-free 400/400; noisy plan-start 200/200 vs
+measurement-start 77/200 (identical to M3). Raw: docs/results/phase4_m4_closed_loop.csv
+
+Gazebo, localization -> Frenet planner (10 Hz) -> Pure Pursuit (50 Hz) -> vehicle, from rest.
+Ground-truth monitor (exact SAT clearance; truth vs planned trajectory). Raw:
+docs/results/phase4_m4_gazebo.csv, phase4_m4_gazebo_resets.csv
+
+| Road | Outcome | CTE RMS / max | Min clearance | Collisions | Fallbacks | Resets |
+|---|---|---|---|---|---|---|
+| straight_2 | 511 m at 12 m/s | 0.099 / 0.234 m | - | 0 | 0 | 0 |
+| curve_speed_3 | 401 m, slows for curve, 14.7 m/s after | 0.163 / 0.359 m | - | 0 | 0 | 0 |
+| blocked_lane_3 | overtake and return | 0.105 / 0.234 m | 0.55 m | 0 | 0 | 0 |
+| both_blocked_2 | stops and holds | 0.035 / 0.083 m | 3.59 m | 0 | 0 | 0 |
+
+An earlier manual GUI run of blocked_lane_3 (pre-fix code) logged 2 replanning resets; resets are
+rare but not zero. Pure Pursuit cross-track error is larger in curves (lookahead cuts inside); MPC
+comparison in Phase 8. Phase 4 complete.

@@ -3,7 +3,9 @@
 + (with scenario:=file.yaml) scenario world, vehicle spawned at the scenario start, global planner.
 
   ros2 launch av_simulation sim.launch.py                       # empty test world
-  ros2 launch av_simulation sim.launch.py scenario:=<file.yaml>  # scenario world + planner
+  ros2 launch av_simulation sim.launch.py scenario:=<file.yaml>  # scenario world + global planner
+  ros2 launch av_simulation sim.launch.py road_scenario:=<file.yaml>  # road world + local planner
+                                                                       # + Pure Pursuit (car drives)
 
 The scenario file (ROS parameter format, see hybrid_astar_benchmark --export) is the single source
 for the Gazebo obstacles AND the planner's map, so the two cannot disagree.
@@ -62,6 +64,76 @@ def write_scenario_world(scenario, base_world, out_path):
     return out_path
 
 
+def load_road(path):
+    with open(path) as f:
+        return yaml.safe_load(f)['/**']['ros__parameters']['road']
+
+
+def write_road_world(road, base_world, out_path):
+    """Base world + one static 'road' model (asphalt, edge lines, dashed lane lines; visual only)
+    + one static box per obstacle."""
+    with open(base_world) as f:
+        sdf = f.read()
+    xs, ys = road['x'], road['y']
+    lanes, lw = int(road['lanes']), float(road['lane_width'])
+    d_right, d_left = -0.5 * lw, (lanes - 0.5) * lw
+    d_mid = 0.5 * (d_right + d_left)
+    width = d_left - d_right + 0.6
+
+    def box(i, x, y, z, yaw, length, w, h, rgb):
+        return (f'<visual name="v{i}"><pose>{x} {y} {z} 0 0 {yaw}</pose>'
+                f'<geometry><box><size>{length} {w} {h}</size></box></geometry>'
+                f'<material><ambient>{rgb} 1</ambient><diffuse>{rgb} 1</diffuse></material></visual>')
+
+    visuals, n = [], 0
+    step = max(1, int(round(4.0 / max(1e-6, math.hypot(xs[1] - xs[0], ys[1] - ys[0])))))
+    s_acc = 0.0
+    for i in range(0, len(xs) - 1, step):
+        j = min(i + step, len(xs) - 1)
+        x0, y0, x1, y1 = xs[i], ys[i], xs[j], ys[j]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L < 1e-6:
+            continue
+        th = math.atan2(y1 - y0, x1 - x0)
+        nx, ny = -math.sin(th), math.cos(th)
+        mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+        visuals.append(box(n, mx + nx * d_mid, my + ny * d_mid, 0.003, th, L + 0.15, width, 0.006,
+                           '0.25 0.25 0.27')); n += 1
+        for d in (d_right, d_left):
+            visuals.append(box(n, mx + nx * d, my + ny * d, 0.008, th, L + 0.15, 0.15, 0.006,
+                               '0.95 0.95 0.95')); n += 1
+        for k in range(1, lanes):
+            if int(s_acc // 6.0) % 2 == 0:   # dashed: 6 m pattern at the segment level
+                d = d_right + k * lw
+                visuals.append(box(n, mx + nx * d, my + ny * d, 0.008, th, L, 0.12, 0.006,
+                                   '0.95 0.95 0.95')); n += 1
+        s_acc += L
+    road_model = ('<model name="road"><static>true</static><link name="link">'
+                  + ''.join(visuals) + '</link></model>')
+    ob = road.get('obstacles', {})
+    models = []
+    for i, (x, y, yaw, length, w, h) in enumerate(zip(ob.get('x', []), ob.get('y', []),
+                                                      ob.get('yaw', []), ob.get('length', []),
+                                                      ob.get('width', []), ob.get('height', []))):
+        size = f'{length} {w} {h}'
+        models.append(f"""
+    <model name="obstacle_{i}">
+      <static>true</static>
+      <pose>{x} {y} {0.5 * h} 0 0 {yaw}</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>{size}</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>{size}</size></box></geometry>
+          <material><ambient>0.8 0.3 0.2 1</ambient><diffuse>0.8 0.3 0.2 1</diffuse></material>
+        </visual>
+      </link>
+    </model>""")
+    sdf = sdf.replace('</world>', road_model + ''.join(models) + '\n  </world>')
+    with open(out_path, 'w') as f:
+        f.write(sdf)
+    return out_path
+
+
 def generate_launch_description():
     world = LaunchConfiguration('world')
     rviz = LaunchConfiguration('rviz')
@@ -85,11 +157,27 @@ def generate_launch_description():
     def scenario_setup(context):
         """Gazebo world, spawn pose and planner depend on the scenario file (if any)."""
         scenario_file = LaunchConfiguration('scenario').perform(context)
+        road_file = LaunchConfiguration('road_scenario').perform(context)
         share = get_package_share_directory('av_simulation')
         base_world = os.path.join(share, 'worlds', LaunchConfiguration('world').perform(context))
         start = (0.0, 0.0, 0.0)
         actions = []
-        if scenario_file:
+        if scenario_file and road_file:
+            raise RuntimeError('use either scenario:= (global planning) or road_scenario:= (local planning)')
+        if road_file:
+            road_file = os.path.abspath(os.path.expanduser(road_file))
+            road = load_road(road_file)
+            world_path = write_road_world(
+                road, os.path.join(share, 'worlds', 'empty_test.sdf'),
+                os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"))
+            start = tuple(float(v) for v in road['start'][:3])
+            actions.append(Node(
+                package='av_local_planning', executable='local_planner_node', output='screen',
+                parameters=[vehicle_params, road_file, sim_time]))
+            actions.append(Node(
+                package='av_control', executable='pure_pursuit_node', output='screen',
+                parameters=[vehicle_params, sim_time]))
+        elif scenario_file:
             scenario_file = os.path.abspath(os.path.expanduser(scenario_file))
             sc = load_scenario(scenario_file)
             world_path = write_scenario_world(
@@ -104,7 +192,10 @@ def generate_launch_description():
         actions.insert(0, IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([FindPackageShare('ros_gz_sim'), 'launch', 'gz_sim.launch.py'])),
-            launch_arguments={'gz_args': f'-r {world_path}', 'on_exit_shutdown': 'true'}.items(),
+            launch_arguments={
+                'gz_args': ('-r ' if LaunchConfiguration('gui').perform(context) != 'false' else '-r -s ')
+                + world_path,
+                'on_exit_shutdown': 'true'}.items(),
         ))
         actions.insert(1, Node(
             package='ros_gz_sim', executable='create', output='screen',
@@ -157,10 +248,14 @@ def generate_launch_description():
         DeclareLaunchArgument('world', default_value='empty_test.sdf',
                               description='World file in av_simulation/worlds'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz2'),
+        DeclareLaunchArgument('gui', default_value='true',
+                              description="Gazebo window; 'false' runs the server only (batch runs)"),
         DeclareLaunchArgument('visual', default_value='mesh',
                               description="Vehicle visual: 'mesh' or 'primitive'"),
         DeclareLaunchArgument('scenario', default_value='',
-                              description='Scenario file (ROS parameter YAML); empty = test world'),
+                              description='Global-planning scenario file (ROS parameter YAML)'),
+        DeclareLaunchArgument('road_scenario', default_value='',
+                              description='Road scenario file: Frenet planner + Pure Pursuit drive the car'),
         gz_resource_path,
         OpaqueFunction(function=scenario_setup),
         robot_state_publisher, bridge, vehicle_interface,

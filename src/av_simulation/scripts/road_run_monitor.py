@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""Phase 4 M4 validation: records a closed-loop drive on a road scenario in Gazebo.
+
+Independent of the planner and the controller, using GROUND TRUTH:
+  * tracking: signed lateral distance of the true rear axle from the latest planned trajectory
+  * safety: exact body-rectangle clearance to every obstacle (separating-axis test), collisions
+  * outcome: distance driven, final speed, planner fallbacks (trajectories with source fallback_brake)
+Stops by itself when the car nears the end of the road, has been stopped for 5 s after moving,
+or after max_time; prints a summary and optionally appends one CSV row.
+
+  ros2 run av_simulation road_run_monitor.py --ros-args -p use_sim_time:=true \
+      -p road_file:=<road scenario yaml> -p csv:=docs/results/phase4_m4_gazebo.csv \
+      --params-file $(ros2 pkg prefix av_core)/share/av_core/config/vehicle_params.yaml
+"""
+
+import math
+import os
+import sys
+
+import numpy as np
+import rclpy
+import yaml
+from av_interfaces.msg import Trajectory
+from nav_msgs.msg import Odometry
+from rclpy.node import Node
+
+
+def obb(cx, cy, yaw, hl, hw):
+    c, s = math.cos(yaw), math.sin(yaw)
+    return np.array([cx, cy]), np.array([c, s]), np.array([-s, c]), hl, hw
+
+
+def sat_separation(a, b):
+    ca, ax, ay, ahl, ahw = a
+    cb, bx, by, bhl, bhw = b
+    d = cb - ca
+    best = -math.inf
+    for u in (ax, ay, bx, by):
+        ra = ahl * abs(u @ ax) + ahw * abs(u @ ay)
+        rb = bhl * abs(u @ bx) + bhw * abs(u @ by)
+        best = max(best, abs(u @ d) - (ra + rb))
+    return best
+
+
+class Monitor(Node):
+
+    def __init__(self):
+        super().__init__('road_run_monitor')
+        road_file = self.declare_parameter('road_file', '').value
+        self.csv = self.declare_parameter('csv', '').value
+        self.max_time = self.declare_parameter('max_time', 90.0).value
+        self.length = self.declare_parameter('vehicle.length', 4.62).value
+        self.width = self.declare_parameter('vehicle.width', 1.82).value
+        self.rear = self.declare_parameter('vehicle.rear_overhang', 0.90).value
+        if not road_file:
+            self.get_logger().error('parameter road_file is required')
+            sys.exit(2)
+        with open(road_file) as f:
+            self.road = yaml.safe_load(f)['/**']['ros__parameters']['road']
+        self.wp = np.column_stack([self.road['x'], self.road['y']])
+        seg = np.diff(self.wp, axis=0)
+        self.s_wp = np.concatenate([[0.0], np.cumsum(np.hypot(seg[:, 0], seg[:, 1]))])
+        ob = self.road.get('obstacles', {})
+        self.obstacles = [obb(x, y, yaw, 0.5 * l, 0.5 * w) for x, y, yaw, l, w in zip(
+            ob.get('x', []), ob.get('y', []), ob.get('yaw', []), ob.get('length', []), ob.get('width', []))]
+        self.traj = None
+        self.fallbacks = 0
+        self.cte, self.speeds = [], []
+        self.min_clear, self.collisions = math.inf, 0
+        self.t0 = None
+        self.s0 = None
+        self.last = None
+        self.moved = False
+        self.stopped_since = None
+        self.done = False
+        self.create_subscription(Trajectory, '/local_planning/trajectory', self.on_traj, 10)
+        self.create_subscription(Odometry, '/ground_truth/odom', self.on_gt, 50)
+        self.get_logger().info(f"monitoring road '{self.road['name']}' ({len(self.obstacles)} obstacles)")
+
+    def on_traj(self, msg):
+        self.traj = msg
+        if msg.source == 'fallback_brake':
+            self.fallbacks += 1
+
+    def s_of(self, x, y):
+        i = int(np.argmin(np.hypot(self.wp[:, 0] - x, self.wp[:, 1] - y)))
+        return float(self.s_wp[i])
+
+    def on_gt(self, msg):
+        if self.done:
+            return
+        t = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+        p = msg.pose.pose
+        x, y = p.position.x, p.position.y
+        q = p.orientation
+        yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+        v = msg.twist.twist.linear.x
+        if self.t0 is None:
+            self.t0, self.s0 = t, self.s_of(x, y)
+        # exact clearance (body rectangle centred rear_axle + (L/2 - rear) along heading)
+        off = 0.5 * self.length - self.rear
+        car = obb(x + off * math.cos(yaw), y + off * math.sin(yaw), yaw, 0.5 * self.length, 0.5 * self.width)
+        for o in self.obstacles:
+            sep = sat_separation(car, o)
+            self.min_clear = min(self.min_clear, sep)
+            if sep <= 0.0:
+                self.collisions += 1
+        # signed lateral distance to the latest planned trajectory polyline (left positive)
+        if self.traj is not None and len(self.traj.points) >= 2:
+            pts = np.array([[pt.x, pt.y] for pt in self.traj.points])
+            a, b = pts[:-1], pts[1:]
+            ab = b - a
+            l2 = np.maximum((ab ** 2).sum(1), 1e-12)
+            u = np.clip(((np.array([x, y]) - a) * ab).sum(1) / l2, 0.0, 1.0)
+            proj = a + ab * u[:, None]
+            dist = np.hypot(proj[:, 0] - x, proj[:, 1] - y)
+            k = int(np.argmin(dist))
+            sign = math.copysign(1.0, ab[k, 0] * (y - a[k, 1]) - ab[k, 1] * (x - a[k, 0]))
+            self.cte.append(sign * float(dist[k]))
+        self.speeds.append(v)
+        s = self.s_of(x, y)
+        self.last = (t - self.t0, s - self.s0, v)
+        self.moved = self.moved or v > 1.0
+        self.stopped_since = (self.stopped_since or t) if (self.moved and abs(v) < 0.05) else None
+        reason = None
+        if s > self.s_wp[-1] - 80.0:
+            reason = 'reached end of road'
+        elif self.stopped_since is not None and t - self.stopped_since > 5.0:
+            reason = 'stopped for 5 s'
+        elif t - self.t0 > self.max_time:
+            reason = 'time limit'
+        if reason:
+            self.finish(reason)
+
+    def finish(self, reason):
+        self.done = True
+        cte = np.abs(np.array(self.cte)) if self.cte else np.array([np.nan])
+        rms = float(np.sqrt(np.mean(np.array(self.cte) ** 2))) if self.cte else math.nan
+        dur, dist, v_end = self.last if self.last else (0.0, 0.0, 0.0)
+        clr = self.min_clear if self.obstacles else math.nan
+        log = self.get_logger()
+        log.info(f"RUN '{self.road['name']}' finished: {reason}")
+        log.info(f'  duration {dur:.1f} s, distance {dist:.1f} m, final speed {v_end:.2f} m/s, '
+                 f'max speed {max(self.speeds):.2f} m/s')
+        log.info(f'  cross-track error (truth vs plan): RMS {rms:.3f} m, max {np.nanmax(cte):.3f} m, '
+                 f'p95 {np.nanpercentile(cte, 95):.3f} m')
+        log.info(f'  min exact clearance {clr:.2f} m, collision samples {self.collisions}, '
+                 f'planner fallbacks {self.fallbacks}')
+        if self.csv:
+            new = not os.path.exists(self.csv)
+            with open(self.csv, 'a') as f:
+                if new:
+                    f.write('road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,'
+                            'cte_p95,min_clearance,collision_samples,fallbacks\n')
+                f.write(f"{self.road['name']},{reason},{dur:.2f},{dist:.2f},{v_end:.3f},"
+                        f'{max(self.speeds):.3f},{rms:.4f},{np.nanmax(cte):.4f},'
+                        f'{np.nanpercentile(cte, 95):.4f},{clr:.3f},{self.collisions},{self.fallbacks}\n')
+            log.info(f'  appended to {self.csv}')
+
+
+def main():
+    rclpy.init()
+    node = Monitor()
+    try:
+        while rclpy.ok() and not node.done:
+            rclpy.spin_once(node, timeout_sec=0.1)
+    except KeyboardInterrupt:
+        if node.speeds:
+            node.finish('interrupted')
+    node.destroy_node()
+    rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()

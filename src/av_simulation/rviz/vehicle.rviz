@@ -113,6 +113,17 @@ Visualization Manager:
       Topic:
         Value: /planning/global_path_markers
         Durability Policy: Transient Local
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Road
+      Enabled: true
+      Topic:
+        Value: /local_planning/road
+        Durability Policy: Transient Local
+    - Class: rviz_default_plugins/MarkerArray
+      Name: LocalCandidates
+      Enabled: true
+      Topic:
+        Value: /local_planning/candidates
   Global Options:
     Fixed Frame: map
     Background Color: 48; 48; 48
