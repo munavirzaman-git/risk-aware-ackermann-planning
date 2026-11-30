@@ -14,6 +14,7 @@
 WS=${WS:-$HOME/autonomous_vehicle_ws}
 GUI=${GUI:-false}
 cd "$WS" || exit 1
+# ROS setup scripts read unset variables, so they must be sourced BEFORE enabling `set -u`.
 # shellcheck disable=SC1091
 source /opt/ros/jazzy/setup.bash && source install/setup.bash
 set -u

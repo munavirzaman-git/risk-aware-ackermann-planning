@@ -170,3 +170,24 @@ docs/results/phase4_m4_gazebo.csv, phase4_m4_gazebo_resets.csv
 An earlier manual GUI run of blocked_lane_3 (pre-fix code) logged 2 replanning resets; resets are
 rare but not zero. Pure Pursuit cross-track error is larger in curves (lookahead cuts inside); MPC
 comparison in Phase 8. Phase 4 complete.
+
+## Phase 5 M1 — Kalman tracking and obstacle prediction (av_prediction)
+
+Unit tests (8): CV filter mean NEES 4.006 (ideal 4), CA 6.103 (ideal 6) on model-matched motion;
+curve R = 50 m, 3 s ahead: straight-line CV error 13.95 m vs lane-following 0.05 m; CA braking
+prediction never reverses; prediction covariance non-decreasing with horizon.
+
+Evaluation on model-MISMATCHED traffic (50 seeds per scenario, 10 Hz, measurement sigma 0.15 m).
+Raw: docs/results/phase5_m1_prediction.csv. RMSE [m] and mean NEES (2 = calibrated) at 3 s:
+
+| Scenario | cv | ca | lane_cv | lane_cv_lat |
+|---|---|---|---|---|
+| cruise | 1.81 / 0.28 | 5.48 / 0.27 | 1.59 / 0.27 | 1.66 / 0.48 |
+| braking | 8.63 / 6.43 | 8.29 / 0.63 | 8.58 / 6.40 | 8.59 / 6.63 |
+| curve | 9.45 / 7.71 | 7.99 / 0.58 | 1.72 / 0.35 | 1.98 / 1.31 |
+| lane_change | 1.97 / 0.34 | 6.07 / 0.34 | 1.57 / 10.38 | 1.55 / 1.85 |
+
+Findings: no single model is accurate and calibrated everywhere. Lane-following with decaying
+lateral velocity (tau 2 s) is selected as the planner default (accurate on curves, near-calibrated
+in lane changes: coverage 89.3 % vs 75.4 %). Open issue for Phase 7: under hard braking every
+model except CA is overconfident (95 % ellipse holds only ~76 % of truths).
