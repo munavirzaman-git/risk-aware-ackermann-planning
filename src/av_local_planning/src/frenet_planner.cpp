@@ -54,7 +54,7 @@ RefPoint FrenetPlanner::refAt(double s) const
 
 namespace
 {
-enum class Lon { Keep, Stop };
+enum class Lon { Keep, Stop, Follow };
 
 struct LonProfile
 {
@@ -79,8 +79,12 @@ struct LonProfile
       sdd = stop.ddp(t);
       return stop.p(t);
     }
-    sd = 0.0;
     sdd = 0.0;
+    if (kind == Lon::Follow) {   // continue at the lead's speed after T
+      sd = stop.dp(T);
+      return stop.p(T) + sd * (t - T);
+    }
+    sd = 0.0;
     return stop.p(T);
   }
   double jerk() const {return kind == Lon::Keep ? keep.jerkSquaredIntegral() : stop.jerkSquaredIntegral();}
@@ -90,7 +94,7 @@ struct LonProfile
 FrenetPlanResult FrenetPlanner::plan(
   const CartesianState & ego, const av_core::DistanceMap & map,
   const std::vector<av_core::OrientedBox> & obstacles, double target_speed, int preferred_lane,
-  double previous_target_d) const
+  double previous_target_d, const std::vector<DynamicObstacle> & dynamic) const
 {
   using Clock = std::chrono::steady_clock;
   const auto t0 = Clock::now();
@@ -109,6 +113,121 @@ FrenetPlanResult FrenetPlanner::plan(
   const double d_ddot0 = f0.d_pp * f0.s_d * f0.s_d + f0.d_p * f0.s_dd;
   const int pref_lane = std::clamp(preferred_lane, 0, road_.lanes - 1);
   const int prev_lane = std::isfinite(previous_target_d) ? road_.laneOf(previous_target_d) : -1;
+
+  // Frenet tracks of the moving obstacles' predictions (windowed projection, seeded step to step).
+  std::vector<std::vector<std::pair<double, double>>> obs_sd(dynamic.size());
+  for (std::size_t k = 0; k < dynamic.size(); ++k) {
+    double so = -1.0;
+    for (const auto & st : dynamic[k].pred) {
+      if (so < 0.0) {
+        so = road_.ref.project(st.pos.x(), st.pos.y());   // full search once per obstacle
+      }
+      double dd = 0.0;
+      for (int it = 0; it < 4; ++it) {   // local Newton refinement on the tabulated reference
+        const RefPoint r = refAt(so);
+        const double c = std::cos(r.theta), sn = std::sin(r.theta);
+        const double along = (st.pos.x() - r.x) * c + (st.pos.y() - r.y) * sn;
+        dd = -(st.pos.x() - r.x) * sn + (st.pos.y() - r.y) * c;
+        so = std::clamp(so + along / std::max(1e-3, 1.0 - r.kappa * dd), 0.0, road_.ref.length());
+      }
+      obs_sd[k].emplace_back(so, dd);
+    }
+  }
+  auto obsAt = [&](std::size_t k, double t) {
+      const auto & tr = obs_sd[k];
+      return tr[std::min(tr.size() - 1, static_cast<std::size_t>(std::max(0.0, std::round(t / cfg_.dt))))];
+    };
+  const double ego_front = vp_.length - vp_.rear_overhang;
+  // Ego footprint circles vs obstacle circles (3 per obstacle) at the same time.
+  auto dynCollides = [&](double x, double y, double yaw, double t) {
+      const double c = std::cos(yaw), sn = std::sin(yaw);
+      for (const auto & ob : dynamic) {
+        if (ob.pred.empty()) {
+          continue;
+        }
+        const auto & st = ob.at(t, cfg_.dt);
+        if (std::abs(st.pos.x() - x) > 12.0 + ob.length || std::abs(st.pos.y() - y) > 12.0 + ob.length) {
+          continue;   // far apart: cannot touch
+        }
+        const double ro = std::hypot(ob.length / 6.0, ob.width / 2.0);
+        const double oc = std::cos(st.yaw), os = std::sin(st.yaw);
+        const double lim = checker_.circleRadius() + ro + cfg_.dynamic_margin;
+        for (double eo : checker_.circleOffsets()) {
+          const double ex = x + eo * c, ey = y + eo * sn;
+          for (double k : {-1.0, 0.0, 1.0}) {
+            const double ox = st.pos.x() + k * ob.length / 3.0 * oc, oy = st.pos.y() + k * ob.length / 3.0 * os;
+            if ((ex - ox) * (ex - ox) + (ey - oy) * (ey - oy) < lim * lim) {
+              return true;
+            }
+          }
+        }
+      }
+      return false;
+    };
+  // Least safe-distance margin (gap - required) over a candidate: ranks degraded candidates.
+  auto safeDistanceMargin = [&](const std::vector<TrajPoint> & pts) {
+      double m = std::numeric_limits<double>::infinity();
+      for (std::size_t k = 0; k < dynamic.size(); ++k) {
+        if (dynamic[k].pred.empty()) {
+          continue;
+        }
+        for (std::size_t i = 1; i < pts.size(); ++i) {
+          const auto & p = pts[i];
+          const auto [so, dd] = obsAt(k, p.t);
+          if (std::abs(dd - p.d) >= 0.5 * (vp_.width + dynamic[k].width) + 0.5 || so < p.s) {
+            continue;
+          }
+          m = std::min(m, so - 0.5 * dynamic[k].length - (p.s + ego_front) -
+            (cfg_.min_standstill + cfg_.min_time_gap * p.v));
+        }
+      }
+      return m;
+    };
+  // Hard safe-distance check over a whole candidate (needs the gap history, so not per sample).
+  auto safeDistanceViolated = [&](const std::vector<TrajPoint> & pts) {
+      const int ego_lane0 = road_.laneOf(f0.d);
+      for (std::size_t k = 0; k < dynamic.size(); ++k) {
+        if (dynamic[k].pred.empty()) {
+          continue;
+        }
+        const bool other_lane_now = road_.laneOf(obsAt(k, 0.0).second) != ego_lane0;
+        double prev_gap = std::numeric_limits<double>::quiet_NaN();
+        bool from_start = true;   // overlap continuous since the first sample (pre-existing situation)
+        for (std::size_t i = 1; i < pts.size(); ++i) {
+          const auto & p = pts[i];
+          const auto [so, dd] = obsAt(k, p.t);
+          const double lat_overlap = 0.5 * (vp_.width + dynamic[k].width) + 0.5;
+          if (std::abs(dd - p.d) >= lat_overlap) {
+            prev_gap = std::numeric_limits<double>::quiet_NaN();
+            from_start = false;
+            continue;
+          }
+          double gap, required;
+          if (so >= p.s) {   // vehicle ahead
+            gap = so - 0.5 * dynamic[k].length - (p.s + ego_front);
+            required = cfg_.min_standstill + cfg_.min_time_gap * p.v;
+          } else {           // vehicle behind: only constrains moving in front of someone
+            if (!other_lane_now) {
+              prev_gap = std::numeric_limits<double>::quiet_NaN();
+              from_start = false;
+              continue;
+            }
+            gap = (p.s - vp_.rear_overhang) - (so + 0.5 * dynamic[k].length);
+            required = cfg_.min_standstill + cfg_.min_time_gap * dynamic[k].at(p.t, cfg_.dt).vel.norm();
+          }
+          // Who created the violation decides the rule. If it already existed at the start, or the
+          // other vehicle came to us (we stayed in our lane), the gap may be too small but must not
+          // shrink. If the plan itself moves us next to/in front of a vehicle, nothing is allowed.
+          const bool others_doing = from_start || std::abs(p.d - f0.d) < 0.5;
+          const bool recovering = others_doing && (!std::isfinite(prev_gap) || gap >= prev_gap - 1e-3);
+          if (gap < required && !recovering) {
+            return true;
+          }
+          prev_gap = gap;
+        }
+      }
+      return false;
+    };
 
   // Stop target: in front of the nearest obstacle ahead that overlaps the road.
   double s_stop = -1.0;
@@ -294,6 +413,39 @@ FrenetPlanResult FrenetPlanner::plan(
           QuinticPolynomial(0, 0, 0, 1, 0, 0, 1)};
         res.candidates.push_back(build(d1, t_lat, lon, v1));
       }
+      // Following candidates: behind the nearest vehicle predicted to be in the target lane at T.
+      for (double t_f : cfg_.follow_durations) {
+        int lead = -1;
+        double lead_s = std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < dynamic.size(); ++k) {
+          if (dynamic[k].pred.empty() || obsAt(k, 0.0).first < f0.s) {
+            continue;   // only vehicles ahead now
+          }
+          const auto [so, dd] = obsAt(k, t_f);
+          if (road_.laneOf(dd) != road_.laneOf(d1) ||
+            std::abs(dd - road_.laneCenter(road_.laneOf(dd))) > 0.5 * road_.lane_width)
+          {
+            continue;
+          }
+          if (so < lead_s) {
+            lead_s = so;
+            lead = static_cast<int>(k);
+          }
+        }
+        if (lead < 0) {
+          continue;
+        }
+        const double v_lead = dynamic[lead].at(t_f, cfg_.dt).vel.norm();
+        const double s_tgt = lead_s - 0.5 * dynamic[lead].length - ego_front -
+          (cfg_.follow_standstill + cfg_.follow_time_gap * v_lead);
+        if (s_tgt <= f0.s + 0.5) {
+          continue;
+        }
+        LonProfile lon{Lon::Follow, t_f, QuarticPolynomial(0, 0, 0, 0, 0, 1),
+          QuinticPolynomial(f0.s, f0.s_d, f0.s_dd, s_tgt, v_lead, 0.0, t_f)};
+        res.candidates.push_back(build(d1, t_lat, lon, v_lead));
+      }
+
       // Stop candidates: to the obstacle stop point (if ahead) and to "natural" stopping points
       // (s0 + v0^2 / 2b) so that the final approach and coming to rest are always representable.
       std::vector<double> stop_targets;
@@ -340,6 +492,8 @@ FrenetPlanResult FrenetPlanner::plan(
   std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
       return res.candidates[a].cost < res.candidates[b].cost;
     });
+  int fallback_idx = -1;
+  double fallback_margin = -std::numeric_limits<double>::infinity();
   for (std::size_t idx : order) {
     Candidate & c = res.candidates[idx];
     ++res.n_collision_checked;
@@ -348,10 +502,14 @@ FrenetPlanResult FrenetPlanner::plan(
     // vehicle already inside the safety margin can still plan its way back out of it.
     for (std::size_t i = 1; i < c.points.size(); ++i) {
       const auto & p = c.points[i];
-      if (checker_.collides(map, av_core::Pose2{p.x, p.y, p.yaw})) {
+      if (checker_.collides(map, av_core::Pose2{p.x, p.y, p.yaw}) || dynCollides(p.x, p.y, p.yaw, p.t)) {
         free = false;
         break;
       }
+    }
+    bool sd_violation = false;
+    if (free && !dynamic.empty() && safeDistanceViolated(c.points)) {
+      sd_violation = true;
     }
     // Fail-safe terminal braking from the final state (constant lateral offset).
     if (free) {
@@ -366,12 +524,23 @@ FrenetPlanResult FrenetPlanner::plan(
         }
         const RefPoint r = refAt(s);
         const av_core::Pose2 p{r.x - std::sin(r.theta) * e.d, r.y + std::cos(r.theta) * e.d, r.theta};
-        free = !checker_.collides(map, p);
+        free = !checker_.collides(map, p) && !dynCollides(p.x, p.y, p.yaw, e.t + tt);
       }
       if (!free) {
         c.reject_reason = "no collision-free terminal braking";
         continue;
       }
+    }
+    if (free && sd_violation) {
+      c.reject_reason = "safe distance";
+      if (cfg_.allow_degraded) {   // keep the least-violating collision-free candidate
+        const double m = safeDistanceMargin(c.points);
+        if (fallback_idx < 0 || m > fallback_margin) {
+          fallback_idx = static_cast<int>(idx);
+          fallback_margin = m;
+        }
+      }
+      continue;
     }
     if (free) {
       res.best = c;
@@ -380,6 +549,12 @@ FrenetPlanResult FrenetPlanner::plan(
       break;
     }
     c.reject_reason = "collision";
+  }
+  if (!res.success && fallback_idx >= 0) {
+    res.best = res.candidates[fallback_idx];
+    res.success = true;
+    res.degraded = true;
+    res.message = "degraded: safe distance not achievable, collision-free candidate used";
   }
   if (!res.success) {
     res.message = res.n_kinematic_ok ? "all kinematically feasible candidates collide" :

@@ -191,3 +191,27 @@ Findings: no single model is accurate and calibrated everywhere. Lane-following 
 lateral velocity (tau 2 s) is selected as the planner default (accurate on curves, near-calibrated
 in lane changes: coverage 89.3 % vs 75.4 %). Open issue for Phase 7: under hard braking every
 model except CA is overconfident (95 % ellipse holds only ~76 % of truths).
+
+## Phase 5 M2 — Frenet planner with moving traffic (closed loop, 10 Hz, ideal tracking)
+
+Planner: spatiotemporal circle checks vs predicted obstacles (0.5 m margin); following candidates
+(quintic to a 1.5 s time-gap slot); hard safe-distance floor 2 m + 1.0 s * v with responsibility
+rule (moving towards a vehicle: never; vehicle moving towards us: gap must not shrink); degraded
+fallback (least-violating collision-free candidate). Perception: noisy positions -> CV Kalman ->
+lane-following prediction with lateral velocity, significance-gated at 2 sigma (phantom drift
+> 0.5 m: 16/50 ungated -> 0/50 gated). Issues found and fixed: tailgating (collision-free != safe),
+squeezing into platoon gaps (exemption loophole), phantom lane changes (ungated lateral velocity).
+
+200 runs (50 seeds x 4 scenarios, 25 s). Raw: docs/results/phase5_m2_traffic.csv. 0 collisions.
+
+| Scenario | Outcome | Worst gap / TTC | Failures | RSS viol. (median) |
+|---|---|---|---|---|
+| slow_lead_free | overtook 50/50 | 15.03 m / 2.74 s | 0 | 38 % (approach) |
+| slow_lead_blocked | followed 50/50 at 1.53 s, 0 lane changes | 11.07 m / 5.06 s | 0 | 0 % |
+| cut_in | kept lane, settled at 1.38 s | 0.96 m / 1.07 s | 16 | 80 % (recovery) |
+| hard_brake | stopped behind lead 50/50, 0 lane changes | 1.85 m / 0.89 s | 37 | 12 % |
+
+Findings: hard-brake failures (emergency braking, sufficient in all runs) stem from the prediction
+model (lane-following assumes constant speed; M1 calibration issue) -> motivation for Phase 7.
+RSS is met in steady following, violated in transients (stricter worst case than the 1.5 s target).
+Cut-in "passed 5/50": the cutting car ended behind the ego, not an overtake.

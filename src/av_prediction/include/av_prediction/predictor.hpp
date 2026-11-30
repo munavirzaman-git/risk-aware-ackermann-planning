@@ -35,7 +35,10 @@ std::vector<PredictedState> predictLinear(
 // direction at the predicted s.
 std::vector<PredictedState> predictLaneFollowing(
   const KalmanTracker & trk, const av_core::ReferencePath & ref, double horizon, double dt,
-  double lateral_psd = 0.05, double lateral_tau = 0.0);
+  double lateral_psd = 0.05, double lateral_tau = 0.0, double lateral_gate = 0.0);
+// lateral_gate > 0: the lateral velocity is used only if |d_dot| > lateral_gate * its own std-dev
+// (a significance test). Freshly initialised filters have noisy velocities; without the gate that
+// noise is extrapolated into phantom lane changes of neighbouring vehicles.
 
 // Normalised estimation error squared of a 2-D position error under covariance cov
 // (chi-square with 2 dof if the covariance is calibrated: mean 2).

@@ -45,7 +45,7 @@ std::vector<PredictedState> predictLinear(const KalmanTracker & trk, double hori
 
 std::vector<PredictedState> predictLaneFollowing(
   const KalmanTracker & trk, const av_core::ReferencePath & ref, double horizon, double dt,
-  double lateral_psd, double lateral_tau)
+  double lateral_psd, double lateral_tau, double lateral_gate)
 {
   std::vector<PredictedState> out;
   const Eigen::VectorXd x0 = trk.state();
@@ -58,7 +58,13 @@ std::vector<PredictedState> predictLaneFollowing(
   const double d0 = p0.dot(n0);
   const Eigen::Vector2d v0(x0(2), x0(3));
   const double sdot = std::max(0.0, v0.dot(t0) / std::max(1e-3, 1.0 - r0.kappa * d0));
-  const double ddot = lateral_tau > 0.0 ? v0.dot(n0) : 0.0;
+  double ddot = lateral_tau > 0.0 ? v0.dot(n0) : 0.0;
+  if (lateral_gate > 0.0) {
+    const double var_d = n0.dot(P0.block<2, 2>(2, 2) * n0);
+    if (std::abs(ddot) < lateral_gate * std::sqrt(std::max(var_d, 0.0))) {
+      ddot = 0.0;
+    }
+  }
   // Covariances in the road frame (rotate position and velocity blocks).
   Eigen::Matrix2d Rr;
   Rr << t0.x(), t0.y(), n0.x(), n0.y();   // world -> (along, across)

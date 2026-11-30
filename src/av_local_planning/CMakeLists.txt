@@ -9,6 +9,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 find_package(ament_cmake REQUIRED)
 find_package(av_core REQUIRED)
+find_package(av_prediction REQUIRED)
 find_package(av_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -21,17 +22,20 @@ add_library(${PROJECT_NAME} SHARED
   src/road_scenarios.cpp
   src/frenet_planner.cpp
   src/closed_loop.cpp
+  src/traffic.cpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
-target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core)
+target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core av_prediction::av_prediction)
 
 add_executable(frenet_benchmark src/benchmark_main.cpp)
 target_link_libraries(frenet_benchmark ${PROJECT_NAME})
 add_executable(frenet_closed_loop src/closed_loop_main.cpp)
 target_link_libraries(frenet_closed_loop ${PROJECT_NAME})
+add_executable(traffic_benchmark src/traffic_main.cpp)
+target_link_libraries(traffic_benchmark ${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
@@ -49,7 +53,7 @@ target_link_libraries(local_planner_node
   ${geometry_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
 )
-install(TARGETS frenet_benchmark frenet_closed_loop local_planner_node DESTINATION lib/${PROJECT_NAME})
+install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark local_planner_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
@@ -57,8 +61,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_frenet_planner ${PROJECT_NAME})
   ament_add_gtest(test_closed_loop test/test_closed_loop.cpp TIMEOUT 300)
   target_link_libraries(test_closed_loop ${PROJECT_NAME})
+  ament_add_gtest(test_traffic test/test_traffic.cpp TIMEOUT 300)
+  target_link_libraries(test_traffic ${PROJECT_NAME})
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(av_core)
+ament_export_dependencies(av_core av_prediction)
 ament_package()

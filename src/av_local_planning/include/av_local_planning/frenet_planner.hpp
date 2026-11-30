@@ -10,6 +10,7 @@
 #include "av_core/occupancy_grid.hpp"
 #include "av_core/vehicle_params.hpp"
 #include "av_local_planning/road.hpp"
+#include "av_prediction/predictor.hpp"
 
 namespace av_local_planning
 {
@@ -67,9 +68,40 @@ struct FrenetPlannerConfig
   double k_speed{1.0};
   double k_lat{1.0};
   double k_lon{1.0};
+  // Moving obstacles: circle-to-circle check at equal times, plus this margin.
+  double dynamic_margin{0.5};                      // [m]
+  // Following (Werling et al. 2010): longitudinal quintic to
+  //   s_lead(T) - L_lead/2 - ego_front - (follow_standstill + follow_time_gap * v_lead(T)), speed v_lead(T)
+  std::vector<double> follow_durations{2.0, 3.0, 4.0, 5.0};
+  double follow_time_gap{1.5};                     // [s]
+  double follow_standstill{3.0};                   // [m]
+  // HARD safe distance to vehicles overlapping the ego laterally (collision-free is not enough:
+  // without it, tailgating candidates are cheaper than following): gap >= min_standstill +
+  // min_time_gap * v (v = ego speed for a vehicle ahead; that vehicle's speed for one behind in a
+  // lane we move into). If already violated, the candidate must at least not let the gap shrink.
+  double min_time_gap{1.0};                        // [s]
+  double min_standstill{2.0};                      // [m]
+  // If no candidate satisfies the safe distance (e.g. just after an aggressive cut-in), select the
+  // best collision-free candidate instead of failing; reported via FrenetPlanResult::degraded.
+  bool allow_degraded{true};
   // collision model
   int collision_circles{4};
   double collision_margin{0.3};                    // [m] added around the body
+};
+
+// A moving obstacle as seen by the planner: footprint plus predicted states at t = 0, dt, 2 dt, ...
+// (same dt as the planner). Beyond the prediction horizon the last state is held.
+struct DynamicObstacle
+{
+  int id{0};
+  double length{4.6};
+  double width{1.9};
+  std::vector<av_prediction::PredictedState> pred;
+  const av_prediction::PredictedState & at(double t, double dt) const
+  {
+    const std::size_t i = std::min(pred.size() - 1, static_cast<std::size_t>(std::max(0.0, std::round(t / dt))));
+    return pred[i];
+  }
 };
 
 struct TrajPoint
@@ -98,6 +130,7 @@ struct FrenetPlanResult
   int n_candidates{0};
   int n_kinematic_ok{0};
   int n_collision_checked{0};
+  bool degraded{false};   // chosen candidate violates the safe distance (none satisfied it)
   double time_ms{0.0};
   std::vector<Candidate> candidates;   // all candidates (for analysis and visualisation)
 };
@@ -111,7 +144,8 @@ public:
   FrenetPlanResult plan(
     const av_core::CartesianState & ego, const av_core::DistanceMap & map,
     const std::vector<av_core::OrientedBox> & obstacles, double target_speed,
-    int preferred_lane, double previous_target_d = std::numeric_limits<double>::quiet_NaN()) const;
+    int preferred_lane, double previous_target_d = std::numeric_limits<double>::quiet_NaN(),
+    const std::vector<DynamicObstacle> & dynamic = {}) const;
 
   const av_core::FootprintChecker & checker() const {return checker_;}
   const FrenetPlannerConfig & config() const {return cfg_;}
