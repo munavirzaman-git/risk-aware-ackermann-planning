@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fstream>
+#include <iomanip>
 #include <random>
+#include <sstream>
 #include <stdexcept>
 
 #include "av_core/footprint.hpp"
@@ -261,6 +264,70 @@ TrafficLoopResult runTrafficLoop(
     res.plan_time_p95_ms = times[static_cast<std::size_t>(0.95 * (times.size() - 1))];
   }
   return res;
+}
+
+namespace
+{
+std::string num(double v)
+{
+  if (!std::isfinite(v)) {
+    v = 1e9;
+  }
+  std::ostringstream os;
+  os << std::setprecision(12) << v;
+  std::string t = os.str();
+  if (t.find_first_of(".eE") == std::string::npos) {
+    t += ".0";
+  }
+  return t;
+}
+template<typename F>
+std::string list(const std::vector<TrafficVehicle> & tv, F f)
+{
+  std::string out = "[";
+  for (std::size_t i = 0; i < tv.size(); ++i) {
+    out += (i ? ", " : "") + num(f(tv[i]));
+  }
+  return out + "]";
+}
+}  // namespace
+
+void writeTrafficScenarioYaml(const TrafficScenario & sc, const std::string & path)
+{
+  std::ofstream f(path);
+  if (!f) {
+    throw std::runtime_error("cannot write " + path);
+  }
+  std::string xs = "[", ys = "[";
+  for (double s = 0.0; s <= sc.road.ref.length() + 1e-9; s += 1.0) {
+    const auto r = sc.road.ref.at(s);
+    xs += (s > 0 ? ", " : "") + num(r.x);
+    ys += (s > 0 ? ", " : "") + num(r.y);
+  }
+  xs += "]";
+  ys += "]";
+  const auto & t = sc.traffic;
+  f << "# Traffic scenario " << sc.name << " seed " << sc.seed << " (exported by traffic_benchmark).\n"
+    << "/**:\n  ros__parameters:\n    road:\n"
+    << "      name: " << sc.name << "_" << sc.seed << "\n"
+    << "      lanes: " << sc.road.lanes << "\n"
+    << "      lane_width: " << num(sc.road.lane_width) << "\n"
+    << "      target_speed: " << num(sc.target_speed) << "\n"
+    << "      preferred_lane: " << sc.preferred_lane << "\n"
+    << "      start: [" << num(sc.ego.x) << ", " << num(sc.ego.y) << ", " << num(sc.ego.theta) << ", "
+    << num(sc.ego.v) << "]\n"
+    << "      x: " << xs << "\n      y: " << ys << "\n"
+    << "      traffic:\n"
+    << "        lane0: " << list(t, [](auto & v) {return static_cast<double>(v.lane0);}) << "\n"
+    << "        s0: " << list(t, [](auto & v) {return v.s0;}) << "\n"
+    << "        v0: " << list(t, [](auto & v) {return v.v0;}) << "\n"
+    << "        brake_time: " << list(t, [](auto & v) {return v.brake_time;}) << "\n"
+    << "        brake_decel: " << list(t, [](auto & v) {return v.brake_decel;}) << "\n"
+    << "        change_time: " << list(t, [](auto & v) {return v.change_time;}) << "\n"
+    << "        lane1: " << list(t, [](auto & v) {return static_cast<double>(v.lane1);}) << "\n"
+    << "        change_duration: " << list(t, [](auto & v) {return v.change_duration;}) << "\n"
+    << "        length: " << list(t, [](auto & v) {return v.length;}) << "\n"
+    << "        width: " << list(t, [](auto & v) {return v.width;}) << "\n";
 }
 
 }  // namespace av_local_planning

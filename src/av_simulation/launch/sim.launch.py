@@ -128,6 +128,28 @@ def write_road_world(road, base_world, out_path):
         </visual>
       </link>
     </model>""")
+    tr = road.get('traffic', {})
+    xs0, ys0 = road['x'], road['y']
+    for i, (lane, s0, length, w) in enumerate(zip(tr.get('lane0', []), tr.get('s0', []),
+                                                  tr.get('length', []), tr.get('width', []))):
+        # initial pose only; traffic_node moves these every tick (static: physics never moves them)
+        k = max(0, min(len(xs0) - 2, int(round(s0))))
+        th = math.atan2(ys0[k + 1] - ys0[k], xs0[k + 1] - xs0[k])
+        d = float(lane) * lw
+        x, y = xs0[k] - math.sin(th) * d, ys0[k] + math.cos(th) * d
+        size = f'{length} {w} 1.5'
+        models.append(f"""
+    <model name="traffic_{i}">
+      <static>true</static>
+      <pose>{x} {y} 0.75 0 0 {th}</pose>
+      <link name="link">
+        <collision name="collision"><geometry><box><size>{size}</size></box></geometry></collision>
+        <visual name="visual">
+          <geometry><box><size>{size}</size></box></geometry>
+          <material><ambient>0.2 0.45 0.9 1</ambient><diffuse>0.2 0.45 0.9 1</diffuse></material>
+        </visual>
+      </link>
+    </model>""")
     sdf = sdf.replace('</world>', road_model + ''.join(models) + '\n  </world>')
     with open(out_path, 'w') as f:
         f.write(sdf)
@@ -177,6 +199,10 @@ def generate_launch_description():
             actions.append(Node(
                 package='av_control', executable='pure_pursuit_node', output='screen',
                 parameters=[vehicle_params, sim_time]))
+            if road.get('traffic'):
+                actions.append(Node(
+                    package='av_perception_sim', executable='traffic_node', output='screen',
+                    parameters=[road_file, sim_time, {'gazebo_world': 'empty_test'}]))
         elif scenario_file:
             scenario_file = os.path.abspath(os.path.expanduser(scenario_file))
             sc = load_scenario(scenario_file)

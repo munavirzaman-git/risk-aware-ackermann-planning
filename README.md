@@ -17,8 +17,8 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 2 | Custom Ackermann vehicle in Gazebo, actuation, odometry, localization, TF | Done |
 | 3 | Hybrid A* global planner | Done |
 | 4 | Frenet local planner (static obstacles) | Done |
-| 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Next |
-| 6 | Trajectory optimization (CasADi) | |
+| 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Done |
+| 6 | Trajectory optimization (CasADi) | Next |
 | 7 | Risk-aware adaptive planning (research contribution) | |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | |
 | 9 | Full integration, validator, safe stop | |
@@ -157,6 +157,17 @@ four road scenarios from rest with zero collisions and zero planner fallbacks: l
 curve speed reduction, overtaking a blocked lane with 0.55 m exact clearance, and stopping
 3.59 m before a full blockage; truth-vs-plan cross-track error 0.04-0.16 m RMS. Reproduce with
 `bash src/av_simulation/scripts/run_phase4_validation.sh`.
+
+## Phase 5 — Moving traffic
+
+Kalman tracking with three prediction models, evaluated for accuracy and calibration (NEES) on
+mismatched traffic: lane-following prediction with significance-gated lateral velocity is accurate on
+curves and near-calibrated in lane changes; all models except constant-acceleration are overconfident
+under hard braking. The Frenet planner checks candidates against predicted vehicles at equal times,
+follows at a 1.5 s time gap, and enforces a hard safe distance with a responsibility rule (never move
+towards a vehicle; if one moves towards us, the gap must not shrink). 200 closed-loop runs and four
+Gazebo drives with moving traffic (overtake, follow, cut-in, hard braking): zero collisions. Reproduce
+with `bash src/av_simulation/scripts/run_phase5_validation.sh`.
 
 ## License
 

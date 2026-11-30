@@ -215,3 +215,22 @@ Findings: hard-brake failures (emergency braking, sufficient in all runs) stem f
 model (lane-following assumes constant speed; M1 calibration issue) -> motivation for Phase 7.
 RSS is met in steady following, violated in transients (stricter worst case than the 1.5 s target).
 Cut-in "passed 5/50": the cutting car ended behind the ego, not an overtake.
+
+## Phase 5 M3 — moving traffic in ROS 2 + Gazebo (final; Phase 5 complete)
+
+traffic_node (av_perception_sim): scripted traffic truth; all cars moved in Gazebo with one batched
+gz-transport set_pose_vector request at 20 Hz (verified on this setup); simulated perception at 10 Hz
+(noise 0.15 m -> CV Kalman -> gated lane-following prediction, 8 s) published as PredictedObjects;
+RViz shows predicted paths with 2-sigma ellipses at 1/3/5 s. Set-up phase (deliberate, unphysical):
+traffic holds its scenario offset relative to the accelerating ego until the ego reaches 95 % of the
+scenario speed; then the script runs. Library benchmark re-run: identical to M2 (200/200, 0 collisions).
+Raw: docs/results/phase5_m3_traffic.csv, phase5_m3_gazebo.csv, phase5_m3_gazebo_resets.csv
+
+| Gazebo run | Outcome | Min gap / TTC | CTE RMS | Collisions / fallbacks / resets |
+|---|---|---|---|---|
+| slow_lead_free_1 | overtook, 611 m, 13 m/s at end | 14.83 m / 4.81 s | 0.132 m | 0 / 0 / 0 |
+| slow_lead_blocked_1 | followed, 8.74 m/s at end | 10.12 m / 7.85 s | 0.111 m | 0 / 0 / 0 |
+| cut_in_2 | absorbed cut-in | 3.64 m / 22.4 s | 0.127 m | 0 / 0 / 0 |
+| hard_brake_1 | stopped behind braking lead | 2.51 m / 1.11 s | 0.216 m | 0 / 0 / 0 |
+
+Hard braking is again the tightest case (prediction assumes constant lead speed): input for Phase 7.

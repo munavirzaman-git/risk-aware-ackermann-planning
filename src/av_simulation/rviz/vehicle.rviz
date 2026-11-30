@@ -124,6 +124,11 @@ Visualization Manager:
       Enabled: true
       Topic:
         Value: /local_planning/candidates
+    - Class: rviz_default_plugins/MarkerArray
+      Name: TrafficPredictions
+      Enabled: true
+      Topic:
+        Value: /perception/markers
   Global Options:
     Fixed Frame: map
     Background Color: 48; 48; 48

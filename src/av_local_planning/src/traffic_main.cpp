@@ -42,12 +42,20 @@ int main(int argc, char ** argv)
   int seeds = 50;
   std::string csv_path = "traffic_benchmark.csv";
   for (int i = 1; i < argc; ++i) {
+    if (!std::strcmp(argv[i], "--export") && i + 3 < argc) {
+      const std::string name = argv[i + 1], file = argv[i + 3];
+      const int seed = std::atoi(argv[i + 2]);
+      writeTrafficScenarioYaml(makeTrafficScenario(name, seed), file);
+      std::printf("wrote %s (%s, seed %d)\n", file.c_str(), name.c_str(), seed);
+      return 0;
+    }
     if (!std::strcmp(argv[i], "--seeds") && i + 1 < argc) {
       seeds = std::atoi(argv[++i]);
     } else if (!std::strcmp(argv[i], "--csv") && i + 1 < argc) {
       csv_path = argv[++i];
     } else {
-      std::fprintf(stderr, "usage: %s [--seeds N] [--csv file.csv]\n", argv[0]);
+      std::fprintf(stderr, "usage: %s [--seeds N] [--csv file.csv]\n       %s --export SCENARIO SEED file.yaml\n",
+        argv[0], argv[0]);
       return 2;
     }
   }

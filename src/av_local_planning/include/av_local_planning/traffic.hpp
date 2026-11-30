@@ -49,6 +49,11 @@ struct TrafficScenario
 };
 
 std::vector<std::string> trafficScenarioNames();
+
+// Writes a traffic scenario as a ROS 2 parameter file: the road.* block of a road scenario plus
+// road.traffic.* arrays (one entry per vehicle; infinite times written as 1e9). Loaded by
+// traffic_node (av_perception_sim), local_planner_node and the launch file.
+void writeTrafficScenarioYaml(const TrafficScenario & sc, const std::string & path);
 TrafficScenario makeTrafficScenario(const std::string & name, int seed);
 
 // Closed loop with traffic: truth -> noisy positions (sigma 0.15 m) -> per-vehicle CV Kalman filter

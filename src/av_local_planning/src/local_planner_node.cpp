@@ -7,6 +7,7 @@
 // the last good path is published instead (minimal fail-safe; the full safe-stop logic is Phase 9).
 //
 //   sub  /localization/odom              nav_msgs/Odometry
+//   sub  /perception/predicted_objects   av_interfaces/PredictedObjects (moving traffic, optional)
 //   pub  /local_planning/trajectory      av_interfaces/Trajectory
 //   pub  /local_planning/candidates      visualization_msgs/MarkerArray (best feasible + chosen)
 //   pub  /local_planning/road            visualization_msgs/MarkerArray (lanes, obstacles; latched)
@@ -24,6 +25,7 @@
 
 #include "av_core/kinematic_bicycle.hpp"
 #include "av_core/vehicle_params.hpp"
+#include "av_interfaces/msg/predicted_objects.hpp"
 #include "av_interfaces/msg/trajectory.hpp"
 #include "av_local_planning/frenet_planner.hpp"
 #include "av_local_planning/road.hpp"
@@ -73,6 +75,12 @@ public:
     cand_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>("/local_planning/candidates", 10);
     road_pub_ = create_publisher<visualization_msgs::msg::MarkerArray>(
       "/local_planning/road", rclcpp::QoS(1).transient_local().reliable());
+    pred_sub_ = create_subscription<av_interfaces::msg::PredictedObjects>(
+      "/perception/predicted_objects", rclcpp::QoS(10),
+      [this](av_interfaces::msg::PredictedObjects::ConstSharedPtr m) {
+        std::lock_guard<std::mutex> lk(mutex_);
+        preds_ = *m;
+      });
     odom_sub_ = create_subscription<nav_msgs::msg::Odometry>(
       "/localization/odom", rclcpp::QoS(10),
       [this](nav_msgs::msg::Odometry::ConstSharedPtr m) {
@@ -165,14 +173,46 @@ private:
   void onTimer()
   {
     nav_msgs::msg::Odometry odom;
+    std::optional<av_interfaces::msg::PredictedObjects> preds;
     {
       std::lock_guard<std::mutex> lk(mutex_);
       if (!odom_) {
         return;
       }
       odom = *odom_;
+      preds = preds_;
     }
     const rclcpp::Time now = this->now();
+    // Moving obstacles: re-base each prediction to the plan's start time (drop what is already past).
+    std::vector<DynamicObstacle> dynamic;
+    if (preds) {
+      const double age = (now - rclcpp::Time(preds->header.stamp, RCL_ROS_TIME)).seconds();
+      if (age > 1.0) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "predictions are %.2f s old", age);
+      }
+      const std::size_t k0 = static_cast<std::size_t>(std::max(0.0, std::round(age / cfg_.dt)));
+      for (const auto & o : preds->objects) {
+        if (o.states.size() <= k0) {
+          continue;
+        }
+        DynamicObstacle d;
+        d.id = static_cast<int>(o.id);
+        d.length = o.length;
+        d.width = o.width;
+        for (std::size_t i = k0; i < o.states.size(); ++i) {
+          const auto & st = o.states[i];
+          av_prediction::PredictedState ps;
+          ps.t = st.t - k0 * cfg_.dt;
+          ps.pos = Eigen::Vector2d(st.x, st.y);
+          ps.vel = Eigen::Vector2d(st.vx, st.vy);
+          ps.yaw = st.yaw;
+          ps.cov << st.position_covariance[0], st.position_covariance[1],
+            st.position_covariance[1], st.position_covariance[2];
+          d.pred.push_back(ps);
+        }
+        dynamic.push_back(std::move(d));
+      }
+    }
     av_core::CartesianState meas;
     meas.x = odom.pose.pose.position.x;
     meas.y = odom.pose.pose.position.y;
@@ -200,7 +240,10 @@ private:
         "replanning from the measured state (reset #%d)", resets_);
     }
 
-    const auto r = planner_->plan(start, *map_, obstacles_, target_speed_, preferred_lane_, prev_d1_);
+    const auto r = planner_->plan(start, *map_, obstacles_, target_speed_, preferred_lane_, prev_d1_, dynamic);
+    if (r.success && r.degraded) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 1000, "degraded: safe distance not achievable");
+    }
     if (r.success) {
       prev_ = r.best.points;
       prev_stamp_ = now;
@@ -383,6 +426,7 @@ private:
   std::unique_ptr<av_core::DistanceMap> map_;
   std::mutex mutex_;
   std::optional<nav_msgs::msg::Odometry> odom_;
+  std::optional<av_interfaces::msg::PredictedObjects> preds_;
   std::vector<TrajPoint> prev_;
   std::optional<rclcpp::Time> prev_stamp_;
   double prev_d1_{std::numeric_limits<double>::quiet_NaN()};
@@ -392,6 +436,7 @@ private:
   rclcpp::Publisher<av_interfaces::msg::Trajectory>::SharedPtr traj_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr cand_pub_, road_pub_;
   rclcpp::Subscription<nav_msgs::msg::Odometry>::SharedPtr odom_sub_;
+  rclcpp::Subscription<av_interfaces::msg::PredictedObjects>::SharedPtr pred_sub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

@@ -20,7 +20,7 @@ import sys
 import numpy as np
 import rclpy
 import yaml
-from av_interfaces.msg import Trajectory
+from av_interfaces.msg import PredictedObjects, Trajectory
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
 
@@ -75,7 +75,21 @@ class Monitor(Node):
         self.done = False
         self.create_subscription(Trajectory, '/local_planning/trajectory', self.on_traj, 10)
         self.create_subscription(Odometry, '/ground_truth/odom', self.on_gt, 50)
+        self.traffic = []          # latest traffic truth: list of obb tuples
+        self.traffic_lead = []     # (x, y, yaw, length, speed) per vehicle
+        self.min_gap, self.min_ttc = math.inf, math.inf
+        self.has_traffic = bool(self.road.get('traffic'))
+        if self.has_traffic:
+            self.create_subscription(PredictedObjects, '/traffic/ground_truth', self.on_traffic, 10)
         self.get_logger().info(f"monitoring road '{self.road['name']}' ({len(self.obstacles)} obstacles)")
+
+    def on_traffic(self, msg):
+        self.traffic = []
+        self.traffic_lead = []
+        for o in msg.objects:
+            st = o.states[0]
+            self.traffic.append(obb(st.x, st.y, st.yaw, 0.5 * o.length, 0.5 * o.width))
+            self.traffic_lead.append((st.x, st.y, st.yaw, o.length, math.hypot(st.vx, st.vy)))
 
     def on_traj(self, msg):
         self.traj = msg
@@ -100,11 +114,19 @@ class Monitor(Node):
         # exact clearance (body rectangle centred rear_axle + (L/2 - rear) along heading)
         off = 0.5 * self.length - self.rear
         car = obb(x + off * math.cos(yaw), y + off * math.sin(yaw), yaw, 0.5 * self.length, 0.5 * self.width)
-        for o in self.obstacles:
+        for o in self.obstacles + self.traffic:
             sep = sat_separation(car, o)
             self.min_clear = min(self.min_clear, sep)
             if sep <= 0.0:
                 self.collisions += 1
+        # bumper gap and time-to-collision to the vehicle ahead in the same lane (straight roads)
+        front = x + (self.length - self.rear) * math.cos(yaw)
+        for (ox, oy, oyaw, olen, ov) in self.traffic_lead:
+            if abs(oy - y) < 0.5 * float(self.road['lane_width']) and ox > x:
+                gap = ox - 0.5 * olen - front
+                self.min_gap = min(self.min_gap, gap)
+                if v > ov + 0.1:
+                    self.min_ttc = min(self.min_ttc, gap / (v - ov))
         # signed lateral distance to the latest planned trajectory polyline (left positive)
         if self.traj is not None and len(self.traj.points) >= 2:
             pts = np.array([[pt.x, pt.y] for pt in self.traj.points])
@@ -137,7 +159,7 @@ class Monitor(Node):
         cte = np.abs(np.array(self.cte)) if self.cte else np.array([np.nan])
         rms = float(np.sqrt(np.mean(np.array(self.cte) ** 2))) if self.cte else math.nan
         dur, dist, v_end = self.last if self.last else (0.0, 0.0, 0.0)
-        clr = self.min_clear if self.obstacles else math.nan
+        clr = self.min_clear if (self.obstacles or self.has_traffic) else math.nan
         log = self.get_logger()
         log.info(f"RUN '{self.road['name']}' finished: {reason}")
         log.info(f'  duration {dur:.1f} s, distance {dist:.1f} m, final speed {v_end:.2f} m/s, '
@@ -146,15 +168,18 @@ class Monitor(Node):
                  f'p95 {np.nanpercentile(cte, 95):.3f} m')
         log.info(f'  min exact clearance {clr:.2f} m, collision samples {self.collisions}, '
                  f'planner fallbacks {self.fallbacks}')
+        if self.has_traffic:
+            log.info(f'  traffic: min gap to in-lane lead {self.min_gap:.2f} m, min TTC {self.min_ttc:.2f} s')
         if self.csv:
             new = not os.path.exists(self.csv)
             with open(self.csv, 'a') as f:
                 if new:
                     f.write('road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,'
-                            'cte_p95,min_clearance,collision_samples,fallbacks\n')
+                            'cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc\n')
                 f.write(f"{self.road['name']},{reason},{dur:.2f},{dist:.2f},{v_end:.3f},"
                         f'{max(self.speeds):.3f},{rms:.4f},{np.nanmax(cte):.4f},'
-                        f'{np.nanpercentile(cte, 95):.4f},{clr:.3f},{self.collisions},{self.fallbacks}\n')
+                        f'{np.nanpercentile(cte, 95):.4f},{clr:.3f},{self.collisions},{self.fallbacks},'
+                        f'{self.min_gap:.3f},{self.min_ttc:.3f}\n')
             log.info(f'  appended to {self.csv}')
 
 
