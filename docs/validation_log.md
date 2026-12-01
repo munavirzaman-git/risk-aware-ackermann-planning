@@ -305,3 +305,32 @@ benefit with ~10 refinements per run instead of ~220. Solve time p95 5-11 ms nor
 triggered hard braking: the node needs an explicit solver time limit (fallback = sampled candidate).
 Hard-brake planner failures: 4 / 5 / 4 (prediction blind spot from Phase 5, not refinement).
 Refinements rejected by validate(): 158 collision, 28 safe distance; 218 degraded cycles not refined.
+
+## Phase 6 M4 — triggered refinement in ROS 2 + Gazebo (Phase 6 complete)
+
+Node class is header-only (av_local_planning stays CasADi-free); refined_local_planner_node
+(av_trajectory_optimization) adds refine -> validate() -> publish with refine_mode off/triggered/always,
+trigger 3 m/s^3, solver limit 25 ms (solver built in 0.1 s on cclab). Launch: refine:=...
+Four traffic drives, refine off vs triggered. Raw: docs/results/phase6_m4_gazebo_{off,triggered}.csv
+0 collisions, 0 fallbacks, 0 resets in all 8 drives.
+
+| Run | off: cmd jerk max / truth jerk max | triggered: cmd / truth | refined plans |
+|---|---|---|---|
+| slow_lead_free_1 | 1.73 / 5.62 | identical | 0 % |
+| slow_lead_blocked_1 | 2.47 / 8.50 | identical | 0 % |
+| cut_in_2 | 7.18 / 13.96 | identical | 0 % |
+| hard_brake_1 | 7.39 / 18.82 | 7.13 / 18.70 | 5.1 % |
+
+hard_brake_1: both runs faced the same encounter (script started with ego at 67.1 m, 11.4 m/s in both).
+RMS values are NOT comparable: the off run ended ~18 s later (standstill speed jitter above the
+monitor's 0.05 m/s stop threshold), averaging extra near-zero jerk. Peak values are equal within noise.
+
+Phase 6 conclusions:
+1. Single-plan smoothness (M1: -52 % peak jerk) did not transfer to the executed ride with formulation
+   v1 (acceleration step at each replan); v2 (acceleration state, jerk input) fixed this.
+2. In closed loop, refinement only helps harsh planned profiles (library hard braking: peak jerk
+   44 -> 15 m/s^3); event-triggered refinement keeps normal driving unchanged.
+3. In Gazebo, harsh planned profiles were rare (hard-brake commanded peak 7.4 vs 44 in the library)
+   and executed (truth) jerk is 2-3x the commanded jerk in every run: comfort is dominated by the
+   vehicle interface and physics, not by the plan. No measurable comfort effect in Gazebo.
+Monitor limitation: RMS jerk over a whole run depends on run length; compute over motion only next time.

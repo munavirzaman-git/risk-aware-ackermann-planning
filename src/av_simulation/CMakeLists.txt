@@ -4,5 +4,6 @@ find_package(ament_cmake REQUIRED)
 install(DIRECTORY launch worlds config rviz scenarios road_scenarios traffic_scenarios DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py
   scripts/steering_step_test.py scripts/road_run_monitor.py
-  scripts/run_phase5_validation.sh DESTINATION lib/${PROJECT_NAME})
+  scripts/run_phase5_validation.sh
+  scripts/run_phase6_validation.sh DESTINATION lib/${PROJECT_NAME})
 ament_package()

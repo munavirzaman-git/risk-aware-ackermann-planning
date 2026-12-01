@@ -79,6 +79,8 @@ class Monitor(Node):
         self.traffic_lead = []     # (x, y, yaw, length, speed) per vehicle
         self.min_gap, self.min_ttc = math.inf, math.inf
         self.has_traffic = bool(self.road.get('traffic'))
+        self.n_traj, self.n_refined = 0, 0
+        self.cmd_a, self.gt_v = [], []   # (t, a) per plan; (t, v) ground truth
         if self.has_traffic:
             self.create_subscription(PredictedObjects, '/traffic/ground_truth', self.on_traffic, 10)
         self.get_logger().info(f"monitoring road '{self.road['name']}' ({len(self.obstacles)} obstacles)")
@@ -95,6 +97,11 @@ class Monitor(Node):
         self.traj = msg
         if msg.source == 'fallback_brake':
             self.fallbacks += 1
+        self.n_traj += 1
+        self.n_refined += msg.source == 'frenet_refined'
+        if len(msg.points) > 1 and msg.source != 'fallback_brake':
+            st = msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec
+            self.cmd_a.append((st, msg.points[1].a))   # commanded acceleration of each plan
 
     def s_of(self, x, y):
         i = int(np.argmin(np.hypot(self.wp[:, 0] - x, self.wp[:, 1] - y)))
@@ -140,6 +147,7 @@ class Monitor(Node):
             sign = math.copysign(1.0, ab[k, 0] * (y - a[k, 1]) - ab[k, 1] * (x - a[k, 0]))
             self.cte.append(sign * float(dist[k]))
         self.speeds.append(v)
+        self.gt_v.append((t, v))
         s = self.s_of(x, y)
         self.last = (t - self.t0, s - self.s0, v)
         self.moved = self.moved or v > 1.0
@@ -154,8 +162,32 @@ class Monitor(Node):
         if reason:
             self.finish(reason)
 
+    def comfort(self):
+        """Executed jerk: commanded (consecutive plans' acceleration at their next sample, as in the
+        library benchmark) and truth (Gazebo speed averaged in 0.1 s bins, differentiated twice)."""
+        out = {}
+        ca = self.cmd_a
+        j = [(ca[i][1] - ca[i - 1][1]) / (ca[i][0] - ca[i - 1][0]) for i in range(1, len(ca))
+             if 0.05 < ca[i][0] - ca[i - 1][0] < 0.25]
+        out['cmd_jerk_max'] = max(map(abs, j)) if j else math.nan
+        out['cmd_jerk_rms'] = math.sqrt(sum(x * x for x in j) / len(j)) if j else math.nan
+        if len(self.gt_v) > 30:
+            t = np.array([p[0] for p in self.gt_v])
+            v = np.array([p[1] for p in self.gt_v])
+            edges = np.arange(t[0], t[-1], 0.1)
+            idx = np.digitize(t, edges)
+            vb = np.array([v[idx == k].mean() for k in range(1, len(edges)) if np.any(idx == k)])
+            jt = np.diff(vb, 2) / 0.01
+            out['truth_jerk_max'] = float(np.abs(jt).max()) if len(jt) else math.nan
+            out['truth_jerk_rms'] = float(np.sqrt(np.mean(jt ** 2))) if len(jt) else math.nan
+        else:
+            out['truth_jerk_max'] = out['truth_jerk_rms'] = math.nan
+        out['refined_frac'] = self.n_refined / self.n_traj if self.n_traj else 0.0
+        return out
+
     def finish(self, reason):
         self.done = True
+        cm = self.comfort()
         cte = np.abs(np.array(self.cte)) if self.cte else np.array([np.nan])
         rms = float(np.sqrt(np.mean(np.array(self.cte) ** 2))) if self.cte else math.nan
         dur, dist, v_end = self.last if self.last else (0.0, 0.0, 0.0)
@@ -170,16 +202,22 @@ class Monitor(Node):
                  f'planner fallbacks {self.fallbacks}')
         if self.has_traffic:
             log.info(f'  traffic: min gap to in-lane lead {self.min_gap:.2f} m, min TTC {self.min_ttc:.2f} s')
+        log.info(f"  comfort: commanded jerk max {cm['cmd_jerk_max']:.2f} rms {cm['cmd_jerk_rms']:.3f}, "
+                 f"truth jerk max {cm['truth_jerk_max']:.2f} rms {cm['truth_jerk_rms']:.3f} m/s^3, "
+                 f"refined plans {100 * cm['refined_frac']:.1f} %")
         if self.csv:
             new = not os.path.exists(self.csv)
             with open(self.csv, 'a') as f:
                 if new:
                     f.write('road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,'
-                            'cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc\n')
+                            'cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc,cmd_jerk_max,'
+                            'cmd_jerk_rms,truth_jerk_max,truth_jerk_rms,refined_frac\n')
                 f.write(f"{self.road['name']},{reason},{dur:.2f},{dist:.2f},{v_end:.3f},"
                         f'{max(self.speeds):.3f},{rms:.4f},{np.nanmax(cte):.4f},'
                         f'{np.nanpercentile(cte, 95):.4f},{clr:.3f},{self.collisions},{self.fallbacks},'
-                        f'{self.min_gap:.3f},{self.min_ttc:.3f}\n')
+                        f'{self.min_gap:.3f},{self.min_ttc:.3f},{cm["cmd_jerk_max"]:.3f},'
+                        f'{cm["cmd_jerk_rms"]:.4f},{cm["truth_jerk_max"]:.3f},{cm["truth_jerk_rms"]:.4f},'
+                        f'{cm["refined_frac"]:.3f}\n')
             log.info(f'  appended to {self.csv}')
 
 

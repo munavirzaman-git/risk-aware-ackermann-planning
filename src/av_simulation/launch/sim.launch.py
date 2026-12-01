@@ -193,9 +193,16 @@ def generate_launch_description():
                 road, os.path.join(share, 'worlds', 'empty_test.sdf'),
                 os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"))
             start = tuple(float(v) for v in road['start'][:3])
-            actions.append(Node(
-                package='av_local_planning', executable='local_planner_node', output='screen',
-                parameters=[vehicle_params, road_file, sim_time]))
+            refine = LaunchConfiguration('refine').perform(context)
+            if refine == 'off':
+                actions.append(Node(
+                    package='av_local_planning', executable='local_planner_node', output='screen',
+                    parameters=[vehicle_params, road_file, sim_time]))
+            else:   # same planner + trajectory refinement (needs av_trajectory_optimization / CasADi)
+                actions.append(Node(
+                    package='av_trajectory_optimization', executable='refined_local_planner_node',
+                    name='local_planner', output='screen',
+                    parameters=[vehicle_params, road_file, sim_time, {'refine_mode': refine}]))
             actions.append(Node(
                 package='av_control', executable='pure_pursuit_node', output='screen',
                 parameters=[vehicle_params, sim_time]))
@@ -280,6 +287,8 @@ def generate_launch_description():
                               description="Vehicle visual: 'mesh' or 'primitive'"),
         DeclareLaunchArgument('scenario', default_value='',
                               description='Global-planning scenario file (ROS parameter YAML)'),
+        DeclareLaunchArgument('refine', default_value='off',
+                              description="trajectory refinement: off | triggered | always"),
         DeclareLaunchArgument('road_scenario', default_value='',
                               description='Road scenario file: Frenet planner + Pure Pursuit drive the car'),
         gz_resource_path,

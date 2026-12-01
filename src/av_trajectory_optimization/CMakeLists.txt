@@ -10,6 +10,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(ament_cmake REQUIRED)
 find_package(av_core REQUIRED)
 find_package(av_local_planning REQUIRED)
+find_package(rclcpp REQUIRED)
+find_package(av_interfaces REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(geometry_msgs REQUIRED)
+find_package(visualization_msgs REQUIRED)
 # CasADi 3.8.2 built from source with IPOPT + MUMPS into ~/opt/casadi (override with -Dcasadi_DIR=...).
 find_package(casadi REQUIRED HINTS $ENV{HOME}/opt/casadi $ENV{HOME}/opt/casadi/lib/cmake/casadi)
 if(TARGET casadi::casadi)
@@ -47,7 +52,18 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(TARGETS refine_compare refine_closed_loop DESTINATION lib/${PROJECT_NAME})
+# Planner node with refinement (node class is header-only in av_local_planning)
+add_executable(refined_local_planner_node src/refined_local_planner_main.cpp)
+target_link_libraries(refined_local_planner_node
+  ${PROJECT_NAME}
+  rclcpp::rclcpp
+  ${av_interfaces_TARGETS}
+  ${nav_msgs_TARGETS}
+  ${geometry_msgs_TARGETS}
+  ${visualization_msgs_TARGETS}
+)
+set_target_properties(refined_local_planner_node PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+install(TARGETS refine_compare refine_closed_loop refined_local_planner_node DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/compare_cpp_python.py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)

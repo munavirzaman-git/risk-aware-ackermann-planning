@@ -18,7 +18,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 3 | Hybrid A* global planner | Done |
 | 4 | Frenet local planner (static obstacles) | Done |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Done |
-| 6 | Trajectory optimization (CasADi) | Next |
+| 6 | Trajectory optimization (CasADi) | Done |
 | 7 | Risk-aware adaptive planning (research contribution) | |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | |
 | 9 | Full integration, validator, safe stop | |
@@ -168,6 +168,17 @@ follows at a 1.5 s time gap, and enforces a hard safe distance with a responsibi
 towards a vehicle; if one moves towards us, the gap must not shrink). 200 closed-loop runs and four
 Gazebo drives with moving traffic (overtake, follow, cut-in, hard braking): zero collisions. Reproduce
 with `bash src/av_simulation/scripts/run_phase5_validation.sh`.
+
+## Phase 6 — Trajectory refinement
+
+A CasADi/IPOPT nonlinear program refines the chosen Frenet candidate (kinematic bicycle, trust region,
+hard steering/acceleration/lateral-acceleration limits); the result is used only if it passes the
+planner's own candidate checks. C++ and Python implementations agree to 1e-6 on 1,760 cycles. Single
+plans became 52 % smoother in peak jerk, but in closed loop the first formulation made the executed
+ride rougher (acceleration steps at each replan); with acceleration as a state the effect vanishes in
+normal driving, and the benefit is confined to harsh events (library hard braking: peak jerk 44 -> 15
+m/s^3). Event-triggered refinement therefore runs only for harsh candidates. In Gazebo, harsh plans
+were rare and executed jerk is dominated by the vehicle and physics: no measurable comfort effect.
 
 ## Building CasADi (needed from Phase 6)
 
