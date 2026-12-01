@@ -334,3 +334,28 @@ Phase 6 conclusions:
    and executed (truth) jerk is 2-3x the commanded jerk in every run: comfort is dominated by the
    vehicle interface and physics, not by the plan. No measurable comfort effect in Gazebo.
 Monitor limitation: RMS jerk over a whole run depends on run length; compute over motion only next time.
+
+## Phase 7 M1 — chance-constraint margins (av_risk): math verified; raw/pooled uncertainty fails
+
+Margin: n.mu - d_geom >= kappa(eps) sqrt(n^T Sigma n), kappa = Phi^-1(1 - eps). Unit tests (5):
+Phi^-1 to 1e-12; Monte Carlo violation rate = eps (0.1/0.05/0.01, 200k samples, 4-sigma); disc
+collision rate <= eps (conservative linearisation); union bound over 30 correlated steps holds but is
+4x conservative (1.3 % vs 5 %); calibration recovers known directional scales.
+
+Mismatched traffic (Phase 5 generators, planner's prediction pipeline), calibration fitted on seeds
+1-25 (pooled, along/across motion, q = 0.98), evaluated on held-out seeds 26-50, worst side, eps = 1 %:
+Raw: docs/results/phase7_m1_risk_eval.csv
+
+| Scenario | raw | pooled calibration | along-track margin at 3 s raw -> calibrated |
+|---|---|---|---|
+| cruise | 0 % | 0 % | 7.92 -> 18.66 m |
+| braking (along) | 25.86 % | 7.88 % | |
+| curve (across) | 2.48 % | 0.72 % | |
+| lane change (across) | 15.82 % | 7.29 % | |
+| all | 6.46 / 4.58 % | 1.97 / 2.00 % | |
+
+Findings: (1) a Gaussian chance constraint on the raw predictions does not keep its promise (a "1 %"
+margin is exceeded 26 % of the time behind a braking car); (2) one pooled calibration cannot fix it:
+braking/lane change still violate at ~8x eps while cruise margins become 2.4x larger although cruise
+was already over-covered. Prediction uncertainty is manoeuvre-dependent -> next: manoeuvre-conditioned
+calibration (M1b).
