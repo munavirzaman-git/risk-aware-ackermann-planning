@@ -39,6 +39,9 @@ add_executable(traffic_benchmark src/traffic_main.cpp)
 target_link_libraries(traffic_benchmark ${PROJECT_NAME})
 add_executable(policy_benchmark src/policy_benchmark_main.cpp)
 target_link_libraries(policy_benchmark ${PROJECT_NAME})
+find_package(Threads REQUIRED)
+add_executable(risk_experiment src/risk_experiment_main.cpp)
+target_link_libraries(risk_experiment ${PROJECT_NAME} Threads::Threads)
 add_executable(dump_cases src/dump_cases_main.cpp)
 target_link_libraries(dump_cases ${PROJECT_NAME})
 
@@ -58,7 +61,7 @@ target_link_libraries(local_planner_node
   ${geometry_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
 )
-install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark policy_benchmark dump_cases local_planner_node DESTINATION lib/${PROJECT_NAME})
+install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark policy_benchmark risk_experiment dump_cases local_planner_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

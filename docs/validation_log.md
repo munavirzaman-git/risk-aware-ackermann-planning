@@ -423,3 +423,30 @@ Worst-case in hard_brake "passes" the stopped lead in 9/10 runs: traced, legitim
 back, and once the finite adjacent platoon has passed it drives around the stopped car; nominal and
 hybrid stop ~3 m back, too close to steer around. Progress in hard_brake partly measures the standstill
 gap, not only conservatism.
+
+## Phase 7 M3b — experiment: nominal vs worst-case vs hybrid risk-aware (2,160 drives, 0 errors)
+
+3 policies x 4 traffic scenarios x perception noise {0.15, 0.30, 0.50 m} x friction {1.0, 0.5} x 30
+seeds, paired by seed; identical perception, geometry and planned emergency stop. Calibration fitted at
+0.15 m only (miscalibrated at 0.30 / 0.50 m by design). Full table: docs/results/phase7_m3b_summary.md
+Raw: docs/results/phase7_m3b_experiment.csv. Statistics: Wilcoxon signed-rank (paired, Holm-corrected).
+
+Safety. Runs with a collision: nominal 3/720 (all cut-ins at noise >= 0.3 m), worst-case 0/720,
+hybrid 0/720 (95 % upper bound 0.42 %). 3 vs 0 alone is not significant (exact test p ~ 0.25); the
+robust evidence is the tail: hybrid has a higher 5th-percentile min TTC and min gap than nominal in all
+24 conditions (hard brake TTC p5 1.58-2.33 vs 1.09-1.44 s; cut-in at 0.5 m noise 0.61-0.63 vs
+0.37-0.40 s) and lower RSS-violation shares in all 24 (slow lead free 0.6-0.8 vs 32.8-33.6 %).
+
+Progress. Hybrid vs worst-case: cut_in +8.5..+12.6 %, slow_lead_blocked +34..+61 %, slow_lead_free
++14..+37 % (all p_Holm <= 0.0005); hard_brake -33..-42 % (worst-case's ~10 m standstill gap lets it drive
+around the stopped lead, see M3a). Worst-case needed 22-1933 planned emergency stops per condition,
+hybrid 0-54. Hybrid vs nominal: -0.6..-6.9 % (significant) in slow lead / hard brake; cut_in +3..+7 %
+mean (mostly not significant).
+
+Robustness. With calibration fitted at 0.15 m, hybrid keeps 0 collisions and better tails than nominal
+at 0.30 and 0.50 m noise; its emergency stops in hard_brake rise to 44-54 per condition at 0.5 m.
+
+Hypothesis verdict. Supported: hybrid is far less conservative than worst-case and safer than nominal
+(tails, RSS), especially under high uncertainty. Not supported in full: "as safe as worst-case" holds for
+collisions (0 vs 0) but not for tails - in cut-ins worst-case keeps TTC p5 1.8-3.7 s vs hybrid 0.6-1.5 s.
+Hybrid sits between the two: close to nominal in progress, close to worst-case in collision safety.
