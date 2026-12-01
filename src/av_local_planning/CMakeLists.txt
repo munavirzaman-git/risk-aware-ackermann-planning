@@ -10,6 +10,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(ament_cmake REQUIRED)
 find_package(av_core REQUIRED)
 find_package(av_prediction REQUIRED)
+find_package(av_risk REQUIRED)
 find_package(av_interfaces REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(nav_msgs REQUIRED)
@@ -28,7 +29,7 @@ target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
-target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core av_prediction::av_prediction)
+target_link_libraries(${PROJECT_NAME} PUBLIC av_core::av_core av_prediction::av_prediction av_risk::av_risk)
 
 add_executable(frenet_benchmark src/benchmark_main.cpp)
 target_link_libraries(frenet_benchmark ${PROJECT_NAME})
@@ -36,6 +37,8 @@ add_executable(frenet_closed_loop src/closed_loop_main.cpp)
 target_link_libraries(frenet_closed_loop ${PROJECT_NAME})
 add_executable(traffic_benchmark src/traffic_main.cpp)
 target_link_libraries(traffic_benchmark ${PROJECT_NAME})
+add_executable(policy_benchmark src/policy_benchmark_main.cpp)
+target_link_libraries(policy_benchmark ${PROJECT_NAME})
 add_executable(dump_cases src/dump_cases_main.cpp)
 target_link_libraries(dump_cases ${PROJECT_NAME})
 
@@ -55,7 +58,7 @@ target_link_libraries(local_planner_node
   ${geometry_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
 )
-install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark dump_cases local_planner_node DESTINATION lib/${PROJECT_NAME})
+install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark policy_benchmark dump_cases local_planner_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
@@ -68,5 +71,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(av_core av_prediction)
+ament_export_dependencies(av_core av_prediction av_risk)
 ament_package()

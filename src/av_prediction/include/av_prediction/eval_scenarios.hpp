@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <string>
 #include <vector>
@@ -70,6 +71,7 @@ struct Truth
 {
   std::vector<Vec> pos;
   av_core::ReferencePath road;
+  double onset_time{std::numeric_limits<double>::infinity()};   // braking / lane-change start
 };
 
 // Speed with gentle Ornstein-Uhlenbeck acceleration fluctuations (sigma 0.3 m/s^2, tau 3 s).
@@ -112,6 +114,7 @@ inline Truth makeTruth(const std::string & sc, std::mt19937 & rng)
     }
   } else if (sc == "braking") {
     const double tb = 8.0 + 4.0 * u(rng), b = 3.0 + 3.0 * u(rng);
+    t.onset_time = tb;
     double v = 12.0 + 3.0 * u(rng), s = 20.0;
     for (int i = 0; i < n; ++i) {
       if (i * kDt >= tb) {
@@ -122,6 +125,7 @@ inline Truth makeTruth(const std::string & sc, std::mt19937 & rng)
     }
   } else {   // lane_change: 3.5 m quintic over 4 s at constant speed
     const double tl = 8.0 + 4.0 * u(rng), v = 11.0 + 3.0 * u(rng);
+    t.onset_time = tl;
     const av_core::QuinticPolynomial d(0, 0, 0, 3.5, 0, 0, 4.0);
     for (int i = 0; i < n; ++i) {
       const double tt = i * kDt;

@@ -23,6 +23,12 @@ double chanceMargin(double eps, const Eigen::Matrix2d & cov, const Eigen::Vector
 // probability of ANY violation over the steps at or below eps_total, whatever their correlation.
 double perStepRisk(double eps_total, int steps);
 
+// RSS minimum safe longitudinal distance (Shalev-Shwartz, Shammah, Shashua 2017): the rear vehicle
+// (speed v_r) may accelerate at a_max during its response time rho, then brakes at least b_min; the
+// front vehicle (speed v_f) may brake at up to b_max at any moment. A physical bound on manoeuvre
+// ONSET (a lead starting to brake), which no prediction from present evidence can anticipate.
+double rssDistance(double v_r, double v_f, double rho, double a_max, double b_min, double b_max);
+
 // Ego position uncertainty: localisation (isotropic) + tracking error (along / across the heading).
 struct EgoUncertainty
 {

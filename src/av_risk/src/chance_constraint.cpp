@@ -70,6 +70,18 @@ double perStepRisk(double eps_total, int steps)
   return eps_total / steps;
 }
 
+double rssDistance(double v_r, double v_f, double rho, double a_max, double b_min, double b_max)
+{
+  if (!(b_min > 0.0 && b_max > 0.0 && rho >= 0.0)) {
+    throw std::invalid_argument("rssDistance: need b_min, b_max > 0 and rho >= 0");
+  }
+  v_r = std::max(0.0, v_r);
+  v_f = std::max(0.0, v_f);
+  const double v_rho = v_r + rho * a_max;
+  return std::max(0.0, v_r * rho + 0.5 * a_max * rho * rho + v_rho * v_rho / (2.0 * b_min) -
+           v_f * v_f / (2.0 * b_max));
+}
+
 Eigen::Matrix2d EgoUncertainty::covariance(double yaw) const
 {
   Eigen::Matrix2d R;

@@ -359,3 +359,34 @@ margin is exceeded 26 % of the time behind a braking car); (2) one pooled calibr
 braking/lane change still violate at ~8x eps while cruise margins become 2.4x larger although cruise
 was already over-covered. Prediction uncertainty is manoeuvre-dependent -> next: manoeuvre-conditioned
 calibration (M1b).
+
+## Phase 7 M2 — hybrid risk-aware planner (RSS for onset + calibrated chance constraints)
+
+Design B: braking onset -> RSS distance (verified: worst case from exactly d_RSS ends without contact);
+cut-ins -> responsibility rule; Gaussian chance constraints only for what Gaussians describe.
+Planner: MarginPolicy {Nominal, WorstCase, RiskAware}; exact box geometry with per-axis chance
+constraint (sep_u >= kappa sqrt(u^T Sigma u) for some separating axis u; exact for rectangles); nominal
+with circles reproduces Phase 5 bit for bit (0 differing fields, 40 runs). Lesson: Phase 5 code relied
+on unspecified C++ argument-evaluation order for its noise draws; the order is now explicit.
+Calibration: onset-excluded fit + horizon-dependent lane-keeping lateral cap (largest per-context
+quantile): sigma 0.097..0.454 m at 1..6 s. Without the cap the planner froze beside neighbours
+(~250 emergency cycles / 3 runs; freezing robot problem, Trautman & Krause 2010).
+
+Calibration, held-out seeds 26-50, eps = 1 %, worst side (hybrid vs pooled): cruise 0.31/0.29 %,
+curve 0.27/1.54 %, braking (along) 7.08 %, lane change (across) 11.55 % (onset/in-manoeuvre: RSS and
+responsibility rule by design); margins at 3 s 5.51 / 0.39 m vs 18.66 / 3.04 m.
+Raw: docs/results/phase7_m2_risk_eval.csv
+
+Closed loop, 10 seeds x 4 scenarios x 4 policies, 0 collisions in all 160 drives.
+Raw: docs/results/phase7_m2_policies.csv
+
+| Scenario | progress nominal / worst-case / hybrid [m] | hybrid vs nominal safety |
+|---|---|---|
+| slow_lead_free | 320.1 / 255.7 / 311.9 (overtakes 10 / 5 / 10) | RSS viol. 40.1 -> 2.0 % |
+| slow_lead_blocked | 225.3 / 132.8 / 215.5 | min gap 11.25 -> 19.66 m, RSS 4.5 -> 0.2 % |
+| cut_in | 248.9 / 238.5 / 265.4 | min TTC 1.07 -> 1.41 s, RSS 78.5 -> 38.9 % |
+| hard_brake | 95.6 / 166.7 / 86.4 | min gap 1.85 -> 10.41 m, min TTC 0.88 -> 1.99 s |
+
+Open issues for M3: (1) hybrid hard_brake: 1029 emergency-braking cycles (detected braking inflates
+the along margin beyond any planned candidate); (2) library fallback brakes along the current heading,
+not the lane (suspected cause of worst-case "passing" the braking lead with 183 emergency cycles).

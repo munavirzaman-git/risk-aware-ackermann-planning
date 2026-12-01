@@ -121,3 +121,52 @@ TEST(ChanceConstraint, EgoCovarianceCombinesSources)
   EXPECT_NEAR(c(1, 1), 0.01 + 0.09, 1e-12);
   EXPECT_NEAR(c(0, 1), 0.0, 1e-12);
 }
+
+// RSS distance: hand-computed values and the property it encodes (the rear car can always stop).
+TEST(ChanceConstraint, RssDistance)
+{
+  // v_r = 12, v_f = 12, rho = 0.5, a = 2.5, b_min = 4, b_max = 8:
+  // 6 + 0.3125 + 13.25^2 / 8 - 144 / 16 = 19.2578125
+  EXPECT_NEAR(rssDistance(12, 12, 0.5, 2.5, 4, 8), 19.2578125, 1e-9);
+  EXPECT_NEAR(rssDistance(0, 0, 0.5, 2.5, 4, 8), 0.3125 + 1.25 * 1.25 / 8, 1e-12);
+  EXPECT_DOUBLE_EQ(rssDistance(5, 30, 0.5, 2.5, 4, 8), 0.0);   // fast lead: no constraint
+  // Property: starting exactly at the RSS distance, the worst case (lead brakes at b_max now; rear
+  // accelerates for rho, then brakes at b_min) ends without contact.
+  const double vr = 14.0, vf = 10.0, rho = 0.5, a = 2.5, bmin = 4.0, bmax = 8.0;
+  double gap = rssDistance(vr, vf, rho, a, bmin, bmax), sr = 0.0, sf = gap, v1 = vr, v2 = vf;
+  double min_gap = gap;
+  for (double t = 0.0; t < 20.0; t += 1e-3) {
+    const double ar = t < rho ? a : -bmin;
+    v1 = std::max(0.0, v1 + ar * 1e-3);
+    v2 = std::max(0.0, v2 - bmax * 1e-3);
+    sr += v1 * 1e-3;
+    sf += v2 * 1e-3;
+    min_gap = std::min(min_gap, sf - sr);
+  }
+  EXPECT_GT(min_gap, -0.05);   // >= 0 up to integration error
+  EXPECT_THROW(rssDistance(1, 1, 0.5, 2.5, 0.0, 8), std::invalid_argument);
+}
+
+#include "av_risk/maneuver_calibration.hpp"
+
+// Lane-keeping cap: applied only without lateral evidence, only to the across-motion variance, and
+// it keeps the along-motion variance and the correlation coefficient.
+TEST(ManeuverCalibration, LateralCapOnlyWithoutLateralEvidence)
+{
+  const std::vector<double> h{1.0, 6.0};
+  std::vector<std::vector<double>> zl[2] = {{{1.0}, {1.0}}, {{1.0}, {1.0}}};
+  std::vector<std::vector<double>> zt[2] = {{{1.0}, {1.0}}, {{1.0}, {1.0}}};
+  auto cal = ManeuverCalibration::fit(h, zl, zt, 0.5);   // factors ~ 1 / chi2_1(0.5)
+  cal.setLateralCap(h, {0.1, 0.3});
+  Eigen::Matrix2d cov;
+  cov << 4.0, 0.6, 0.6, 1.0;   // motion along +x: along var 4, across var 1, rho 0.3
+  const double s_l = cal.scaleLon(3.5, false), s_t = cal.scaleLat(3.5, false);
+  ManeuverEvidence steady, lane_change;
+  lane_change.lat = true;
+  const Eigen::Matrix2d a = cal.apply(cov, 3.5, 0.0, steady);
+  EXPECT_NEAR(a(1, 1), 0.2 * 0.2, 1e-12);                  // capped at the interpolated 0.2 m
+  EXPECT_NEAR(a(0, 0), 4.0 * s_l, 1e-9);                   // along untouched by the cap
+  EXPECT_NEAR(a(0, 1) / std::sqrt(a(0, 0) * a(1, 1)), 0.3, 1e-9);   // correlation kept
+  const Eigen::Matrix2d b = cal.apply(cov, 3.5, 0.0, lane_change);
+  EXPECT_NEAR(b(1, 1), 1.0 * s_t, 1e-9);                   // no cap with lateral evidence
+}

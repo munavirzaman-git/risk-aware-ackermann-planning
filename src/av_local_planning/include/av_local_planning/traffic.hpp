@@ -97,6 +97,8 @@ struct TrafficLoopResult
   double max_steer_rate{0.0};   // [rad/s] executed
   double rms_steer_rate{0.0};   // [rad/s] executed, RMS over the run
   double final_speed{0.0};
+  double distance{0.0};         // [m] driven along the road (progress)
+  double mean_speed{0.0};       // [m/s] distance / duration
   bool passed_lead{false};
   double plan_time_p95_ms{0.0};
 };

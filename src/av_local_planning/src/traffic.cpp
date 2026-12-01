@@ -13,6 +13,7 @@
 #include "av_core/polynomial.hpp"
 #include "av_prediction/kalman_tracker.hpp"
 #include "av_prediction/predictor.hpp"
+#include "av_risk/maneuver_calibration.hpp"
 
 namespace av_local_planning
 {
@@ -137,9 +138,10 @@ TrafficLoopResult runTrafficLoop(
   const double dt = pcfg.dt;
   const double ego_front = vp.length - vp.rear_overhang;
 
-  std::vector<av_prediction::KalmanTracker> trackers;
+  std::vector<av_prediction::KalmanTracker> trackers, ca_trackers;   // CV: prediction; CA: evidence
   for (std::size_t i = 0; i < sc.traffic.size(); ++i) {
     trackers.emplace_back(av_prediction::MotionModel::CV, 1.0, cfg.meas_sigma);
+    ca_trackers.emplace_back(av_prediction::MotionModel::CA, 2.0, cfg.meas_sigma);
   }
   av_core::CartesianState state = sc.ego;
   std::vector<TrajPoint> prev;
@@ -190,16 +192,24 @@ TrafficLoopResult runTrafficLoop(
       }
       // --- perception: noisy measurement -> Kalman filter -> prediction ---
       auto & trk = trackers[i];
+      auto & ca = ca_trackers[i];
       if (trk.initialised()) {
         trk.predict(dt);
+        ca.predict(dt);
       }
-      trk.update(tp.s + noise(rng), tp.d + noise(rng));
+      // Draw order = GCC's (right-to-left) evaluation of the former call
+      // update(s + noise(rng), d + noise(rng)): lateral first. Keeps Phase 5 results reproducible.
+      const double zy = tp.d + noise(rng);
+      const double zx = tp.s + noise(rng);
+      trk.update(zx, zy);
+      ca.update(zx, zy);   // same measurements: the CV noise sequence (and Phase 5 results) are unchanged
       if (k >= 10 && std::abs(tp.s - ego_s) < 150.0) {   // tracked >= 1 s and within 150 m
         DynamicObstacle d;
         d.id = static_cast<int>(i);
         d.length = tv.length;
         d.width = tv.width;
         d.pred = av_prediction::predictLaneFollowing(trk, sc.road.ref, cfg.prediction_horizon, dt, 0.05, 2.0, 2.0);
+        d.evidence = av_risk::detectManeuver(trk, ca, d.pred.front().yaw);
         dyn.push_back(std::move(d));
       }
     }
@@ -285,6 +295,8 @@ TrafficLoopResult runTrafficLoop(
     res.rms_steer_rate = std::sqrt(sum_sr2 / n_d);
   }
   res.final_speed = state.v;
+  res.distance = state.x - sc.ego.x;   // straight scenario roads: s = x
+  res.mean_speed = res.distance / cfg.duration;
   res.rss_violation_frac = lead_steps ? static_cast<double>(rss_viol) / lead_steps : 0.0;
   if (gap_n) {
     res.mean_time_gap_following = gap_sum / gap_n;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -11,6 +12,8 @@
 #include "av_core/vehicle_params.hpp"
 #include "av_local_planning/road.hpp"
 #include "av_prediction/predictor.hpp"
+#include "av_risk/chance_constraint.hpp"
+#include "av_risk/maneuver_calibration.hpp"
 
 namespace av_local_planning
 {
@@ -21,6 +24,22 @@ namespace av_local_planning
 // and checked against HARD limits there (speed, acceleration, curvature, lateral acceleration
 // v^2 kappa, steering rate); the cheapest kinematically feasible candidates are then collision-
 // checked in cost order and the first collision-free one is returned.
+// How safety margins to moving vehicles are set (Phase 7).
+//   Nominal:   fixed 'dynamic_margin' and the time-gap floor min_standstill + min_time_gap * v.
+//   WorstCase: fixed, larger 'worstcase_margin' and time gap 'worstcase_time_gap'.
+//   RiskAware: hybrid. Circle margins kappa(risk_eps) * sigma_n(t) from the (manoeuvre-calibrated)
+//              obstacle covariance plus ego covariance; the gap floor is the RSS distance (physical
+//              bound on a lead braking at any moment) plus kappa * sigma_along(t) and min_standstill.
+//              Cut-ins stay under the responsibility rule.
+enum class MarginPolicy { Nominal, WorstCase, RiskAware };
+
+// Geometry of the moving-obstacle check. Circles (Phase 5 default): ego and obstacle covered by
+// circles, margin added to the radii. Boxes: exact rectangles; collision-free with margin if SOME
+// separating axis u has separation >= margin_u (separating-axis theorem). For RiskAware,
+// margin_u = kappa(eps) * sqrt(u^T Sigma u): the chance constraint along that axis is exact for
+// rectangles (a shift delta of the relative position reduces the separation along u by u . delta).
+enum class DynamicGeometry { Circles, Boxes };
+
 struct FrenetPlannerConfig
 {
   double dt{0.1};                                  // [s] trajectory sample spacing
@@ -68,8 +87,21 @@ struct FrenetPlannerConfig
   double k_speed{1.0};
   double k_lat{1.0};
   double k_lon{1.0};
-  // Moving obstacles: circle-to-circle check at equal times, plus this margin.
+  // Moving obstacles: circle-to-circle check at equal times, plus this margin (Nominal policy).
   double dynamic_margin{0.5};                      // [m]
+  MarginPolicy margin_policy{MarginPolicy::Nominal};
+  DynamicGeometry dynamic_geometry{DynamicGeometry::Circles};
+  // WorstCase policy
+  double worstcase_margin{1.5};                    // [m]
+  double worstcase_time_gap{2.0};                  // [s]
+  // RiskAware policy
+  double risk_eps{0.01};                           // per-step collision-probability bound
+  double risk_margin_floor{0.1};                   // [m] minimum circle margin
+  std::shared_ptr<const av_risk::ManeuverCalibration> calibration;   // null: raw predicted covariance
+  av_risk::EgoUncertainty ego_uncertainty;
+  double rss_response{0.5};                        // [s] rho
+  double rss_brake_min{4.0};                       // [m/s^2] ego braking guaranteed
+  double rss_brake_max{8.0};                       // [m/s^2] lead's maximum braking
   // Following (Werling et al. 2010): longitudinal quintic to
   //   s_lead(T) - L_lead/2 - ego_front - (follow_standstill + follow_time_gap * v_lead(T)), speed v_lead(T)
   std::vector<double> follow_durations{2.0, 3.0, 4.0, 5.0};
@@ -97,6 +129,7 @@ struct DynamicObstacle
   double length{4.6};
   double width{1.9};
   std::vector<av_prediction::PredictedState> pred;
+  av_risk::ManeuverEvidence evidence;   // manoeuvre evidence at prediction time (risk-aware policy)
   const av_prediction::PredictedState & at(double t, double dt) const
   {
     const std::size_t i = std::min(pred.size() - 1, static_cast<std::size_t>(std::max(0.0, std::round(t / dt))));

@@ -106,7 +106,8 @@ public:
     const av_core::FootprintChecker & checker, std::function<RefPoint(double)> refAt_fn,
     const FrenetState & f0_in, const std::vector<DynamicObstacle> & dynamic_in)
   : road_(road), vp_(vp), cfg_(cfg), checker_(checker), refAt(std::move(refAt_fn)), f0(f0_in),
-    dynamic(dynamic_in), obs_sd_(dynamic_in.size()), ego_front(vp.length - vp.rear_overhang)
+    dynamic(dynamic_in), obs_sd_(dynamic_in.size()), ego_front(vp.length - vp.rear_overhang),
+    kappa_(cfg.margin_policy == MarginPolicy::RiskAware ? av_risk::kappa(cfg.risk_eps) : 0.0)
   {
     for (std::size_t k = 0; k < dynamic.size(); ++k) {
       double so = -1.0;
@@ -135,6 +136,9 @@ public:
 
   bool collides(double x, double y, double yaw, double t) const
   {
+    if (cfg_.dynamic_geometry == DynamicGeometry::Boxes) {
+      return collidesBoxes(x, y, yaw, t);
+    }
       const double c = std::cos(yaw), sn = std::sin(yaw);
       for (const auto & ob : dynamic) {
         if (ob.pred.empty()) {
@@ -146,12 +150,25 @@ public:
         }
         const double ro = std::hypot(ob.length / 6.0, ob.width / 2.0);
         const double oc = std::cos(st.yaw), os = std::sin(st.yaw);
-        const double lim = checker_.circleRadius() + ro + cfg_.dynamic_margin;
+        const double geom = checker_.circleRadius() + ro;
+        const bool risk = cfg_.margin_policy == MarginPolicy::RiskAware;
+        const double fixed = cfg_.margin_policy == MarginPolicy::WorstCase ? cfg_.worstcase_margin : cfg_.dynamic_margin;
+        Eigen::Matrix2d cov = Eigen::Matrix2d::Zero();
+        if (risk) {
+          cov = relativeCov(ob, st, t, yaw);
+        }
         for (double eo : checker_.circleOffsets()) {
           const double ex = x + eo * c, ey = y + eo * sn;
           for (double k : {-1.0, 0.0, 1.0}) {
             const double ox = st.pos.x() + k * ob.length / 3.0 * oc, oy = st.pos.y() + k * ob.length / 3.0 * os;
-            if ((ex - ox) * (ex - ox) + (ey - oy) * (ey - oy) < lim * lim) {
+            const double d2 = (ex - ox) * (ex - ox) + (ey - oy) * (ey - oy);
+            double lim = geom + fixed;
+            if (risk) {   // chance-constrained margin along the obstacle -> ego direction
+              const double d = std::sqrt(d2);
+              const Eigen::Vector2d n = d > 1e-6 ? Eigen::Vector2d((ex - ox) / d, (ey - oy) / d) : Eigen::Vector2d(1.0, 0.0);
+              lim = geom + std::max(cfg_.risk_margin_floor, kappa_ * av_risk::directionalSigma(cov, n));
+            }
+            if (d2 < lim * lim) {
               return true;
             }
           }
@@ -174,7 +191,7 @@ public:
             continue;
           }
           m = std::min(m, so - 0.5 * dynamic[k].length - (p.s + ego_front) -
-            (cfg_.min_standstill + cfg_.min_time_gap * p.v));
+            requiredGap(k, p, true));
         }
       }
       return m;
@@ -202,7 +219,7 @@ public:
           double gap, required;
           if (so >= p.s) {   // vehicle ahead
             gap = so - 0.5 * dynamic[k].length - (p.s + ego_front);
-            required = cfg_.min_standstill + cfg_.min_time_gap * p.v;
+            required = requiredGap(k, p, true);
           } else {           // vehicle behind: only constrains moving in front of someone
             if (!other_lane_now) {
               prev_gap = std::numeric_limits<double>::quiet_NaN();
@@ -210,7 +227,7 @@ public:
               continue;
             }
             gap = (p.s - vp_.rear_overhang) - (so + 0.5 * dynamic[k].length);
-            required = cfg_.min_standstill + cfg_.min_time_gap * dynamic[k].at(p.t, cfg_.dt).vel.norm();
+            required = requiredGap(k, p, false);
           }
           // Who created the violation decides the rule. If it already existed at the start, or the
           // other vehicle came to us (we stayed in our lane), the gap may be too small but must not
@@ -226,6 +243,96 @@ public:
       return false;
     }
 
+  // Exact rectangles with per-axis margins (see DynamicGeometry::Boxes).
+  bool collidesBoxes(double x, double y, double yaw, double t) const
+  {
+    const double off = 0.5 * vp_.length - vp_.rear_overhang;
+    const Eigen::Vector2d ce(x + off * std::cos(yaw), y + off * std::sin(yaw));
+    const double ehl = 0.5 * vp_.length, ehw = 0.5 * vp_.width;
+    for (const auto & ob : dynamic) {
+      if (ob.pred.empty()) {
+        continue;
+      }
+      const auto & st = ob.at(t, cfg_.dt);
+      const Eigen::Vector2d d = st.pos - ce;
+      if (std::abs(d.x()) > 12.0 + ob.length || std::abs(d.y()) > 12.0 + ob.length) {
+        continue;
+      }
+      const bool risk = cfg_.margin_policy == MarginPolicy::RiskAware;
+      const double fixed = cfg_.margin_policy == MarginPolicy::WorstCase ? cfg_.worstcase_margin : cfg_.dynamic_margin;
+      Eigen::Matrix2d cov = Eigen::Matrix2d::Zero();
+      if (risk) {
+        cov = relativeCov(ob, st, t, yaw);
+      }
+      const Eigen::Vector2d ea(std::cos(yaw), std::sin(yaw)), eb(-ea.y(), ea.x());
+      const Eigen::Vector2d oa(std::cos(st.yaw), std::sin(st.yaw)), obv(-oa.y(), oa.x());
+      const double ohl = 0.5 * ob.length, ohw = 0.5 * ob.width;
+      bool separated = false;
+      for (const Eigen::Vector2d & u : {ea, eb, oa, obv}) {
+        const double re = ehl * std::abs(u.dot(ea)) + ehw * std::abs(u.dot(eb));
+        const double rob = ohl * std::abs(u.dot(oa)) + ohw * std::abs(u.dot(obv));
+        const double sep = std::abs(u.dot(d)) - re - rob;
+        const double margin = risk ? std::max(cfg_.risk_margin_floor, kappa_ * av_risk::directionalSigma(cov, u)) : fixed;
+        if (sep >= margin) {
+          separated = true;
+          break;
+        }
+      }
+      if (!separated) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Following slot: the nominal 1.5 s time gap, but never closer than the policy's own hard floor
+  // (+0.5 m), so following candidates are consistent with the safe-distance check.
+  double followGap(std::size_t k, double t, double v_lead) const
+  {
+    const double nominal = cfg_.follow_standstill + cfg_.follow_time_gap * v_lead;
+    if (cfg_.margin_policy == MarginPolicy::Nominal) {
+      return nominal;
+    }
+    TrajPoint p;
+    p.t = t;
+    p.v = v_lead;
+    p.yaw = dynamic[k].at(t, cfg_.dt).yaw;
+    return std::max(nominal, requiredGap(k, p, true) + 0.5);
+  }
+
+  // Required gap to vehicle k at the ego sample p (obstacle ahead: ego is the rear vehicle; behind:
+  // the obstacle is the rear vehicle and we must not move in front of it closer than this).
+  double requiredGap(std::size_t k, const TrajPoint & p, bool obstacle_ahead) const
+  {
+    const auto & ob = dynamic[k];
+    const double v_obs = ob.at(p.t, cfg_.dt).vel.norm();
+    switch (cfg_.margin_policy) {
+      case MarginPolicy::WorstCase:
+        return cfg_.min_standstill + cfg_.worstcase_time_gap * (obstacle_ahead ? p.v : v_obs);
+      case MarginPolicy::RiskAware: {
+          const double v_r = obstacle_ahead ? p.v : v_obs, v_f = obstacle_ahead ? v_obs : p.v;
+          const double rss = av_risk::rssDistance(v_r, v_f, cfg_.rss_response, vp_.max_accel,
+              cfg_.rss_brake_min, cfg_.rss_brake_max);
+          // position uncertainty along the road direction (obstacle + ego)
+          const auto & st = ob.at(p.t, cfg_.dt);
+          const Eigen::Matrix2d cov = relativeCov(ob, st, p.t, p.yaw);
+          const Eigen::Vector2d along(std::cos(p.yaw), std::sin(p.yaw));
+          return cfg_.min_standstill + rss + kappa_ * av_risk::directionalSigma(cov, along);
+        }
+      case MarginPolicy::Nominal:
+      default:
+        return cfg_.min_standstill + cfg_.min_time_gap * (obstacle_ahead ? p.v : v_obs);
+    }
+  }
+
+  // Relative position covariance (obstacle prediction, manoeuvre-calibrated if available, + ego).
+  Eigen::Matrix2d relativeCov(
+    const DynamicObstacle & ob, const av_prediction::PredictedState & st, double t, double ego_yaw) const
+  {
+    const Eigen::Matrix2d obs = cfg_.calibration ? cfg_.calibration->apply(st.cov, t, st.yaw, ob.evidence) : st.cov;
+    return obs + cfg_.ego_uncertainty.covariance(ego_yaw);
+  }
+
 private:
   const Road & road_;
   const av_core::VehicleParams & vp_;
@@ -236,6 +343,7 @@ private:
   const std::vector<DynamicObstacle> & dynamic;
   std::vector<std::vector<std::pair<double, double>>> obs_sd_;
   double ego_front;
+  double kappa_{0.0};
 };
 }  // namespace
 
@@ -478,7 +586,7 @@ FrenetPlanResult FrenetPlanner::plan(
         }
         const double v_lead = dynamic[lead].at(t_f, cfg_.dt).vel.norm();
         const double s_tgt = lead_s - 0.5 * dynamic[lead].length - ego_front -
-          (cfg_.follow_standstill + cfg_.follow_time_gap * v_lead);
+          dyn_checks.followGap(static_cast<std::size_t>(lead), t_f, v_lead);
         if (s_tgt <= f0.s + 0.5) {
           continue;
         }

@@ -10,6 +10,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>av_core</depend>
   <depend>av_prediction</depend>
+  <depend>av_risk</depend>
   <depend>av_interfaces</depend>
   <depend>rclcpp</depend>
   <depend>nav_msgs</depend>
