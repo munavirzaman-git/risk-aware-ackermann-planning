@@ -390,3 +390,36 @@ Raw: docs/results/phase7_m2_policies.csv
 Open issues for M3: (1) hybrid hard_brake: 1029 emergency-braking cycles (detected braking inflates
 the along margin beyond any planned candidate); (2) library fallback brakes along the current heading,
 not the lane (suspected cause of worst-case "passing" the braking lead with 183 emergency cycles).
+
+## Phase 7 M3a — planner fixes before the experiment (each found by diagnosis, not tuning)
+
+1. Planned emergency stop (planner option, off by default): when no regular candidate passes,
+   jerk-limited maximum braking easing to the nearest lane centre, physically collision-checked.
+   Jerk 30 m/s^3, full max_decel (AEB-like, full braking in ~0.2 s). With 10 m/s^3 / 95 % the cut-in
+   min gap dropped to 0.30 m (nominal; 10 seeds); with ~instant braking 0.93 m; chosen 30 m/s^3: 0.72 m.
+   The difference to the old instant fallback (0.96 m) is the physical cost of a realistic brake onset.
+2. Fallback brakes along the lane, not the current heading.
+3. Perception model switch: significant longitudinal evidence -> lane-following constant-acceleration
+   prediction (CA along the road, stops instead of reversing; lane following across). Straight-line
+   CA first gave 5.8 % lateral violations behind slowing cars (noisy heading); lane-following CA 0.43 %.
+   Braking margin at 3 s: 8.59 -> 5.01 m. Limitation: braking calibration factors fall to ~0 at long
+   horizons (data contain only brake-to-standstill; a brake-and-release case would be under-covered).
+4. No-reversal bound: a vehicle ahead cannot come back towards a follower further than kappa*sigma(0)
+   plus the distance its mean travels. Without it 55 of 56 hybrid emergency cycles (hard_brake) were at
+   standstill behind a stopped lead (Gaussian allowed it to "roll back" 13.6 m).
+Phase 5 regression with all fixes: bit for bit (0 differing fields, 40 runs). Tests: 124 pass.
+
+Policy benchmark, 10 seeds, all policies with identical geometry, emergency stop and perception;
+0 collisions in all 160 drives. Raw: docs/results/phase7_m3a_policies.csv, phase7_m3a_risk_eval.csv
+
+| Scenario | progress nominal / worst-case / hybrid [m] | min gap, min TTC: nominal -> hybrid | hybrid fail / emer |
+|---|---|---|---|
+| slow_lead_free | 320.1 / 259.8 / 311.9 | 15.03 m, 3.07 s -> 17.41 m, 4.45 s | 0 / 0 |
+| slow_lead_blocked | 225.3 / 144.4 / 215.5 | 11.25 m, 5.17 s -> 19.66 m, 5.39 s | 0 / 0 |
+| cut_in | 248.9 / 238.5 / 265.1 | 0.72 m, 0.65 s -> 0.75 m, 0.70 s | 0 / 3 |
+| hard_brake | 95.2 / 159.3 / 94.7 | 2.71 m, 1.33 s -> 3.10 m, 1.98 s | 0 / 1 |
+
+Worst-case in hard_brake "passes" the stopped lead in 9/10 runs: traced, legitimate. It stops ~10 m
+back, and once the finite adjacent platoon has passed it drives around the stopped car; nominal and
+hybrid stop ~3 m back, too close to steer around. Progress in hard_brake partly measures the standstill
+gap, not only conservatism.

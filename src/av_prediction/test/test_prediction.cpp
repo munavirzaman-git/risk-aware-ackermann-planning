@@ -185,3 +185,37 @@ TEST(Predictor, LateralVelocityCapturesLaneChange)
   const auto withlat = predictLaneFollowing(trk, ref, 1.0, dt, 0.05, 2.0);
   EXPECT_LT((withlat.back().pos - truth).norm(), (keep.back().pos - truth).norm());
 }
+
+// Lane-following CA prediction of a braking car: stops after v^2 / (2 b) and never reverses, stays on
+// its lane offset (no lateral drift from the slowing velocity's noisy direction).
+TEST(Predictor, LaneFollowingCaStopsInLane)
+{
+  std::vector<Eigen::Vector2d> wp;
+  for (double x = 0; x <= 400.0; x += 5.0) {
+    wp.emplace_back(x, 0.0);
+  }
+  av_core::ReferencePath ref(wp);
+  KalmanTracker cv(MotionModel::CV, 1.0, 0.05), ca(MotionModel::CA, 2.0, 0.05);
+  double x = 20.0, v = 12.0;
+  const double b = 4.0, dt = 0.1, lane = 3.5;
+  for (int k = 0; k <= 15; ++k) {   // 1.5 s of steady braking, observed
+    if (k) {
+      v -= b * dt;
+      x += v * dt;
+      cv.predict(dt);
+      ca.predict(dt);
+    }
+    cv.update(x, lane);
+    ca.update(x, lane);
+  }
+  const auto p = predictLaneFollowingCA(cv, ca, ref, 6.0, dt, 0.05, 2.0, 2.0);
+  const double stop_x = x + v * v / (2 * b);
+  EXPECT_NEAR(p.back().pos.x(), stop_x, 1.0);
+  double prev = -1e9;
+  for (const auto & st : p) {
+    EXPECT_GE(st.pos.x(), prev - 1e-9);   // never reverses
+    prev = st.pos.x();
+    EXPECT_NEAR(st.pos.y(), lane, 0.2);   // stays in its lane
+  }
+  EXPECT_NEAR(p.back().vel.norm(), 0.0, 1e-9);
+}

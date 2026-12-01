@@ -82,6 +82,7 @@ int main(int argc, char ** argv)
   const auto cal = CovarianceCalibration::fit(kHorizons, zl, zt, q);
   const auto mcal = av_risk::ManeuverCalibration::fit(kHorizons, zlr, ztr, q);
   const auto hcal = av_risk::fitManeuverCalibration(1, fit_seeds, q, true, true);   // onset excluded + lateral cap
+  const auto ccal = av_risk::fitManeuverCalibration(1, fit_seeds, q, true, true, true);   // + CA when braking
   // ---- evaluate on held-out seeds ----
   const double k5 = av_risk::kappa(0.05), k1 = av_risk::kappa(0.01), chi2_95 = 5.991;
   std::map<std::string, Acc> acc;   // key: scenario|variant
@@ -126,6 +127,39 @@ int main(int argc, char ** argv)
         }
       }
     }
+    // hybrid_ca: CA prediction for vehicles with longitudinal evidence (separate pass: other predictions)
+    for (int seed = fit_seeds + 1; seed <= seeds; ++seed) {
+      for (const av_risk::Sample & smp : av_risk::collectSamples(sc, seed, true)) {
+        if (smp.onset) {
+          continue;
+        }
+        const double hval = kHorizons[smp.h];
+        const Eigen::Matrix2d cov = ccal.apply(smp.cov, hval, smp.yaw, smp.ev);
+        const Eigen::Vector2d t(std::cos(smp.yaw), std::sin(smp.yaw)), nrm(-t.y(), t.x());
+        const double sl = av_risk::directionalSigma(cov, t), st = av_risk::directionalSigma(cov, nrm);
+        const Eigen::Vector2d e = smp.e_lon * t + smp.e_lat * nrm;
+        for (const std::string & key : {sc + "|hybrid_ca", std::string("ALL|hybrid_ca")}) {
+          Acc & a = acc[key];
+          ++a.n;
+          a.man_lon += smp.ev.lon;
+          a.man_lat += smp.ev.lat;
+          a.cov95 += e.dot(cov.ldlt().solve(e)) <= chi2_95;
+          a.lon5[0] += smp.e_lon > k5 * sl;
+          a.lon5[1] += -smp.e_lon > k5 * sl;
+          a.lat5[0] += smp.e_lat > k5 * st;
+          a.lat5[1] += -smp.e_lat > k5 * st;
+          a.lon1[0] += smp.e_lon > k1 * sl;
+          a.lon1[1] += -smp.e_lon > k1 * sl;
+          a.lat1[0] += smp.e_lat > k1 * st;
+          a.lat1[1] += -smp.e_lat > k1 * st;
+          if (std::abs(hval - 3.0) < 1e-9) {
+            a.margin_lon1 += k1 * sl;
+            a.margin_lat1 += k1 * st;
+            ++a.n3;
+          }
+        }
+      }
+    }
     std::fprintf(stderr, "evaluated %s\n", sc.c_str());
   }
   std::printf("\nCalibration (fitted on seeds 1-%d, q = %.2f): scale of variance along / across motion\n",
@@ -134,6 +168,9 @@ int main(int argc, char ** argv)
     std::printf("  %.0f s: pooled along x%.2f across x%.2f | steady along x%.2f across x%.2f | "
       "manoeuvre along x%.2f across x%.2f\n", h, cal.scaleLon(h), cal.scaleLat(h), mcal.scaleLon(h, false),
       mcal.scaleLat(h, false), mcal.scaleLon(h, true), mcal.scaleLat(h, true));
+  }
+  for (double h : kHorizons) {
+    std::printf("  %.0f s: hybrid_ca manoeuvre along x%.2f across x%.2f\n", h, ccal.scaleLon(h, true), ccal.scaleLat(h, true));
   }
   for (double h : kHorizons) {
     std::printf("  %.0f s: hybrid (onset excluded) steady along x%.2f across x%.2f | manoeuvre along x%.2f across x%.2f\n",
@@ -153,7 +190,7 @@ int main(int argc, char ** argv)
   auto names = scenarios();
   names.push_back("ALL");
   for (const auto & sc : names) {
-    for (const std::string var : {"raw", "calibrated", "conditional", "hybrid"}) {
+    for (const std::string var : {"raw", "calibrated", "conditional", "hybrid", "hybrid_ca"}) {
       const Acc & a = acc[sc + "|" + var];
       const double n1 = static_cast<double>(a.n);
       auto worst = [n1](const long v[2]) {return std::max(v[0], v[1]) / n1;};

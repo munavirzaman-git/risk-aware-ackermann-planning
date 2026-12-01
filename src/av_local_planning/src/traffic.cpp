@@ -210,6 +210,9 @@ TrafficLoopResult runTrafficLoop(
         d.width = tv.width;
         d.pred = av_prediction::predictLaneFollowing(trk, sc.road.ref, cfg.prediction_horizon, dt, 0.05, 2.0, 2.0);
         d.evidence = av_risk::detectManeuver(trk, ca, d.pred.front().yaw);
+        if (cfg.ca_when_braking && d.evidence.lon) {
+          d.pred = av_prediction::predictLaneFollowingCA(trk, ca, sc.road.ref, cfg.prediction_horizon, dt, 0.05, 2.0, 2.0);
+        }
         dyn.push_back(std::move(d));
       }
     }
@@ -251,6 +254,7 @@ TrafficLoopResult runTrafficLoop(
         cfg.on_plan(rec);
       }
       res.degraded += r.degraded;
+      res.emergency += r.emergency;
       prev = r.best.points;
       if (cfg.post_process) {
         std::vector<TrajPoint> out;
@@ -281,8 +285,13 @@ TrafficLoopResult runTrafficLoop(
       ++res.failures;   // emergency: brake straight at the vehicle's limit
       prev.clear();
       const double v_new = std::max(0.0, state.v - vp.max_decel * dt);
-      state.x += 0.5 * (state.v + v_new) * dt * std::cos(state.theta);
-      state.y += 0.5 * (state.v + v_new) * dt * std::sin(state.theta);
+      if (cfg.fallback_along_lane) {   // idealised lane keeping: along the road (straight roads: +x)
+        state.x += 0.5 * (state.v + v_new) * dt;
+        state.theta = 0.0;
+      } else {                         // Phase 5 behaviour: along the current heading
+        state.x += 0.5 * (state.v + v_new) * dt * std::cos(state.theta);
+        state.y += 0.5 * (state.v + v_new) * dt * std::sin(state.theta);
+      }
       state.v = v_new;
       state.a = -vp.max_decel;
       state.kappa = 0.0;

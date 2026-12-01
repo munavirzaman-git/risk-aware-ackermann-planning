@@ -116,6 +116,10 @@ struct FrenetPlannerConfig
   // If no candidate satisfies the safe distance (e.g. just after an aggressive cut-in), select the
   // best collision-free candidate instead of failing; reported via FrenetPlanResult::degraded.
   bool allow_degraded{true};
+  // Planned emergency stop when no regular candidate passes (jerk-limited maximum braking).
+  bool emergency_stop{false};                      // off by default: Phase 4-6 behaviour unchanged
+  double emergency_jerk{30.0};                     // [m/s^3] AEB-like: full braking in ~0.2 s
+  double emergency_decel_fraction{1.0};            // of vehicle max_decel
   // collision model
   int collision_circles{4};
   double collision_margin{0.3};                    // [m] added around the body
@@ -164,6 +168,7 @@ struct FrenetPlanResult
   int n_kinematic_ok{0};
   int n_collision_checked{0};
   bool degraded{false};   // chosen candidate violates the safe distance (none satisfied it)
+  bool emergency{false};  // no regular candidate: a planned emergency stop was chosen
   double time_ms{0.0};
   std::vector<Candidate> candidates;   // all candidates (for analysis and visualisation)
 };

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace av_prediction
 {
@@ -95,6 +96,62 @@ std::vector<PredictedState> predictLaneFollowing(
     Rt << std::cos(r.theta), -std::sin(r.theta), std::sin(r.theta), std::cos(r.theta);
     st.cov = Rt * C * Rt.transpose();
     out.push_back(st);
+  }
+  return out;
+}
+
+std::vector<PredictedState> predictLaneFollowingCA(
+  const KalmanTracker & cv, const KalmanTracker & ca, const av_core::ReferencePath & ref, double horizon,
+  double dt, double lateral_psd, double lateral_tau, double lateral_gate)
+{
+  // Lateral part (and the road geometry) from the CV lane-following prediction.
+  std::vector<PredictedState> out = predictLaneFollowing(cv, ref, horizon, dt, lateral_psd, lateral_tau, lateral_gate);
+  const Eigen::VectorXd x = ca.state();
+  const Eigen::MatrixXd P = ca.covariance();
+  const double s0 = ref.project(x(0), x(1));
+  const auto r0 = ref.at(s0);
+  const Eigen::Vector2d t0(std::cos(r0.theta), std::sin(r0.theta)), n0(-t0.y(), t0.x());
+  const double d0 = (Eigen::Vector2d(x(0) - r0.x, x(1) - r0.y)).dot(n0);
+  const double k0 = std::max(1e-3, 1.0 - r0.kappa * d0);
+  const double v = std::max(0.0, Eigen::Vector2d(x(2), x(3)).dot(t0) / k0);
+  const double a = Eigen::Vector2d(x(4), x(5)).dot(t0);
+  // along-track (s, v, a) covariance of the CA filter
+  Eigen::Matrix3d C;
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      C(i, j) = t0.dot(P.block<2, 2>(2 * i, 2 * j) * t0);
+    }
+  }
+  const double q = ca.processPsd();
+  const double t_stop = a < -1e-6 ? v / -a : std::numeric_limits<double>::infinity();
+  for (auto & st : out) {
+    const double t = st.t;
+    const double te = std::min(t, t_stop);   // standstill is held
+    const double s = std::min(s0 + v * te + 0.5 * a * te * te, ref.length());
+    const double sdot = t < t_stop ? v + a * t : 0.0;
+    // lateral offset from the CV lane-following prediction, re-anchored at the new s
+    const auto rc = ref.at(std::min(ref.project(st.pos.x(), st.pos.y()), ref.length()));
+    const double d = (st.pos - Eigen::Vector2d(rc.x, rc.y)).dot(Eigen::Vector2d(-std::sin(rc.theta), std::cos(rc.theta)));
+    const auto r = ref.at(s);
+    const Eigen::Vector2d tt(std::cos(r.theta), std::sin(r.theta)), nn(-tt.y(), tt.x());
+    // along-track variance: 1-D CA propagation (uncertainty keeps growing after the mean stops)
+    Eigen::Matrix3d F;
+    F << 1, t, 0.5 * t * t, 0, 1, t, 0, 0, 1;
+    const double t2 = t * t, t3 = t2 * t, t4 = t3 * t, t5 = t4 * t;
+    Eigen::Matrix3d Q;
+    Q << t5 / 20, t4 / 8, t3 / 6, t4 / 8, t3 / 3, t2 / 2, t3 / 6, t2 / 2, t;
+    const double var_s = (F * C * F.transpose() + q * Q)(0, 0);
+    // replace the along-track part of the covariance, keep the across part
+    Eigen::Matrix2d R;
+    R << tt.x(), nn.x(), tt.y(), nn.y();   // columns: along, across
+    Eigen::Matrix2d M = R.transpose() * st.cov * R;
+    const double corr = M(0, 1) / std::sqrt(std::max(1e-12, M(0, 0) * M(1, 1)));
+    M(0, 0) = var_s;
+    M(0, 1) = M(1, 0) = corr * std::sqrt(var_s * M(1, 1));
+    st.pos = Eigen::Vector2d(r.x, r.y) + d * nn;
+    st.yaw = r.theta;
+    st.vel = sdot * tt;
+    st.cov = R * M * R.transpose();
   }
   return out;
 }

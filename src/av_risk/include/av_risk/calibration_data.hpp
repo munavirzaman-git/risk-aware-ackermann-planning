@@ -22,7 +22,10 @@ struct Sample
   ManeuverEvidence ev;    // at prediction time
   bool onset{false};      // a manoeuvre STARTS inside the prediction window (t_k, t_k + h]
 };
-std::vector<Sample> collectSamples(const std::string & scenario, int seed);
+// ca_when_braking: vehicles with significant longitudinal (braking/accelerating) evidence are predicted
+// with lane-following CONSTANT ACCELERATION along the road (stops instead of reversing; Phase 5 M1 found
+// the CA model calibrated under braking) and lane-following laterally; others with lane-following CV.
+std::vector<Sample> collectSamples(const std::string & scenario, int seed, bool ca_when_braking = false);
 
 // Manoeuvre-conditioned calibration fitted on seeds [seed_from, seed_to] of all four scenarios.
 // exclude_onset: leave out samples whose window contains a manoeuvre onset. In the hybrid design
@@ -31,6 +34,7 @@ std::vector<Sample> collectSamples(const std::string & scenario, int seed);
 // lateral_cap: also fit the lane-keeping lateral cap: quantile_q(|e_across|) / Phi^-1((1+q)/2) over all
 // horizons, per scenario WITHOUT lane changes (cruise, curve; no lateral evidence), largest of the two.
 ManeuverCalibration fitManeuverCalibration(
-  int seed_from, int seed_to, double q, bool exclude_onset = false, bool lateral_cap = false);
+  int seed_from, int seed_to, double q, bool exclude_onset = false, bool lateral_cap = false,
+  bool ca_when_braking = false);
 
 }  // namespace av_risk

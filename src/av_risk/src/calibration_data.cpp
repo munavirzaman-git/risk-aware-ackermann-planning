@@ -14,7 +14,7 @@ namespace av_risk
 using namespace av_prediction;
 using namespace av_prediction::eval;
 
-std::vector<Sample> collectSamples(const std::string & sc, int seed)
+std::vector<Sample> collectSamples(const std::string & sc, int seed, bool ca_when_braking)
 {
   std::vector<Sample> out;
   std::mt19937 rng(1000 * seed + static_cast<unsigned>(sc.size()));
@@ -34,8 +34,11 @@ std::vector<Sample> collectSamples(const std::string & sc, int seed)
     if (k * kDt < 3.0 || k + h_max >= n) {
       continue;
     }
-    const auto pred = predictLaneFollowing(cv, truth.road, kHorizons.back(), kDt, 0.05, 2.0, 2.0);
+    auto pred = predictLaneFollowing(cv, truth.road, kHorizons.back(), kDt, 0.05, 2.0, 2.0);
     const auto ev = detectManeuver(cv, ca, pred[0].yaw);
+    if (ca_when_braking && ev.lon) {
+      pred = predictLaneFollowingCA(cv, ca, truth.road, kHorizons.back(), kDt, 0.05, 2.0, 2.0);
+    }
     for (std::size_t hi = 0; hi < kHorizons.size(); ++hi) {
       const int idx = static_cast<int>(std::round(kHorizons[hi] / kDt));
       const Vec e = truth.pos[k + idx] - pred[idx].pos;
@@ -49,7 +52,7 @@ std::vector<Sample> collectSamples(const std::string & sc, int seed)
 }
 
 ManeuverCalibration fitManeuverCalibration(
-  int seed_from, int seed_to, double q, bool exclude_onset, bool lateral_cap)
+  int seed_from, int seed_to, double q, bool exclude_onset, bool lateral_cap, bool ca_when_braking)
 {
   std::vector<std::vector<double>> zl[2] = {std::vector<std::vector<double>>(kHorizons.size()),
     std::vector<std::vector<double>>(kHorizons.size())};
@@ -57,7 +60,7 @@ ManeuverCalibration fitManeuverCalibration(
     std::vector<std::vector<double>>(kHorizons.size())};
   for (const auto & sc : scenarios()) {
     for (int seed = seed_from; seed <= seed_to; ++seed) {
-      for (const auto & s : collectSamples(sc, seed)) {
+      for (const auto & s : collectSamples(sc, seed, ca_when_braking)) {
         if (exclude_onset && s.onset) {
           continue;
         }
@@ -76,7 +79,7 @@ ManeuverCalibration fitManeuverCalibration(
     for (const std::string sc : {"cruise", "curve"}) {
       std::vector<std::vector<double>> e(kHorizons.size());
       for (int seed = seed_from; seed <= seed_to; ++seed) {
-        for (const auto & s : collectSamples(sc, seed)) {
+        for (const auto & s : collectSamples(sc, seed, ca_when_braking)) {
           if (!s.ev.lat) {
             e[s.h].push_back(std::abs(s.e_lat));
           }

@@ -71,6 +71,11 @@ struct TrafficLoopConfig
   double rss_brake_min{4.0};      // [m/s^2] ego braking guaranteed afterwards
   double rss_brake_max{8.0};      // [m/s^2] lead's maximum braking
   unsigned seed{1};
+  bool fallback_along_lane{true};   // emergency fallback brakes along the lane (false: Phase 5 heading)
+  // Perception model switch (Phase 7): vehicles with significant longitudinal evidence are predicted
+  // with lane-following constant acceleration (av_prediction::predictLaneFollowingCA). Off by default
+  // (Phase 5 reproduction).
+  bool ca_when_braking{false};
   std::function<void(const PlanRecord &)> on_plan;   // optional: called after each successful plan
   // Optional post-processing of the chosen candidate (see ClosedLoopConfig::post_process).
   std::function<bool(const PlanRecord &, std::vector<TrajPoint> & out)> post_process;
@@ -83,6 +88,7 @@ struct TrafficLoopResult
   int collisions{0};
   int failures{0};              // planner cycles without a trajectory (ego then brakes at max_decel)
   int degraded{0};              // cycles where the safe distance could not be met (collision-free only)
+  int emergency{0};             // cycles executing a PLANNED emergency stop (planner emergency_stop on)
   int lane_changes{0};
   double min_clearance{std::numeric_limits<double>::infinity()};
   double min_gap{std::numeric_limits<double>::infinity()};        // bumper gap to the in-lane lead [m]

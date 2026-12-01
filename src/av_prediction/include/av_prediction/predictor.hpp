@@ -40,6 +40,16 @@ std::vector<PredictedState> predictLaneFollowing(
 // (a significance test). Freshly initialised filters have noisy velocities; without the gate that
 // noise is extrapolated into phantom lane changes of neighbouring vehicles.
 
+// Lane-following prediction with constant ACCELERATION along the road (for vehicles with significant
+// longitudinal evidence, e.g. braking): along-track s(t) = s0 + s_dot t + a t^2 / 2 until standstill
+// (held, never reverses), with the along-track state and covariance projected from the CA filter and
+// propagated with the 1-D CA model (white jerk, the CA filter's PSD); lateral exactly as
+// predictLaneFollowing with the CV filter (lateral velocity gated). Avoids the straight-line CA model's
+// lateral drift when its heading (from a slowing velocity) becomes noisy.
+std::vector<PredictedState> predictLaneFollowingCA(
+  const KalmanTracker & cv, const KalmanTracker & ca, const av_core::ReferencePath & ref, double horizon,
+  double dt, double lateral_psd = 0.05, double lateral_tau = 0.0, double lateral_gate = 0.0);
+
 // Normalised estimation error squared of a 2-D position error under covariance cov
 // (chi-square with 2 dof if the covariance is calibrated: mean 2).
 double positionNees(const Eigen::Vector2d & err, const Eigen::Matrix2d & cov);

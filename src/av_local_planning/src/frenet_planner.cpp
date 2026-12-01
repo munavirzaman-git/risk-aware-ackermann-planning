@@ -56,7 +56,7 @@ RefPoint FrenetPlanner::refAt(double s) const
 
 namespace
 {
-enum class Lon { Keep, Stop, Follow };
+enum class Lon { Keep, Stop, Follow, Brake };
 
 struct LonProfile
 {
@@ -64,8 +64,39 @@ struct LonProfile
   double T;
   QuarticPolynomial keep;
   QuinticPolynomial stop;
+  // Brake: jerk-limited maximum braking from (s0, v0, a0): acceleration ramps down at jerk jb to
+  // -bb, then stays there until standstill; the vehicle then holds (no reversing).
+  double s0{0.0}, v0{0.0}, a0{0.0}, jb{10.0}, bb{5.0};
+  double s_brake(double t, double & sd, double & sdd) const
+  {
+    const double a_start = std::max(a0, -bb);
+    const double t1 = (a_start + bb) / jb;   // end of the jerk ramp
+    double s = s0, v = v0, a = a_start;
+    const double h = 0.005;                  // fine integration (exact enough, cheap: <= T / h steps)
+    for (double tt = 0.0; tt < t - 1e-12; tt += h) {
+      const double dt = std::min(h, t - tt);
+      const double a_next = tt + dt < t1 ? a_start - jb * (tt + dt) : -bb;
+      const double v_next = v + 0.5 * (a + a_next) * dt;
+      if (v_next <= 0.0) {   // stops inside this step
+        const double frac = v / std::max(1e-12, v - v_next);
+        s += 0.5 * v * frac * dt;
+        sd = 0.0;
+        sdd = 0.0;
+        return s;
+      }
+      s += 0.5 * (v + v_next) * dt;
+      v = v_next;
+      a = a_next;
+    }
+    sd = v;
+    sdd = v > 0.0 ? a : 0.0;
+    return s;
+  }
   double s_at(double t, double & sd, double & sdd) const
   {
+    if (kind == Lon::Brake) {
+      return s_brake(t, sd, sdd);
+    }
     if (kind == Lon::Keep) {
       if (t <= T) {
         sd = keep.dp(t);
@@ -272,7 +303,18 @@ public:
         const double re = ehl * std::abs(u.dot(ea)) + ehw * std::abs(u.dot(eb));
         const double rob = ohl * std::abs(u.dot(oa)) + ohw * std::abs(u.dot(obv));
         const double sep = std::abs(u.dot(d)) - re - rob;
-        const double margin = risk ? std::max(cfg_.risk_margin_floor, kappa_ * av_risk::directionalSigma(cov, u)) : fixed;
+        double margin = fixed;
+        if (risk) {
+          margin = kappa_ * av_risk::directionalSigma(cov, u);
+          // No reversing: if closing the separation along u needs the obstacle to move BACKWARDS
+          // along its heading, its reach is bounded by its current uncertainty plus the distance its
+          // mean travels (a stopped car does not roll towards the car behind it).
+          const double toward = -(u.dot(d) >= 0.0 ? 1.0 : -1.0) * u.dot(oa);   // obstacle motion needed
+          if (toward < -0.5) {
+            margin = std::min(margin, noReversalBound(ob, t, u, yaw));
+          }
+          margin = std::max(cfg_.risk_margin_floor, margin);
+        }
         if (sep >= margin) {
           separated = true;
           break;
@@ -317,12 +359,26 @@ public:
           const auto & st = ob.at(p.t, cfg_.dt);
           const Eigen::Matrix2d cov = relativeCov(ob, st, p.t, p.yaw);
           const Eigen::Vector2d along(std::cos(p.yaw), std::sin(p.yaw));
-          return cfg_.min_standstill + rss + kappa_ * av_risk::directionalSigma(cov, along);
+          double unc = kappa_ * av_risk::directionalSigma(cov, along);
+          if (obstacle_ahead) {   // the car ahead does not roll back towards us (see collidesBoxes)
+            unc = std::min(unc, noReversalBound(ob, p.t, along, p.yaw));
+          }
+          return cfg_.min_standstill + rss + unc;
         }
       case MarginPolicy::Nominal:
       default:
         return cfg_.min_standstill + cfg_.min_time_gap * (obstacle_ahead ? p.v : v_obs);
     }
+  }
+
+  // Bound on how far the obstacle can come back along -u (u roughly along its heading): current
+  // uncertainty (kappa * sigma at t = 0) plus the distance its mean travels by t.
+  double noReversalBound(const DynamicObstacle & ob, double t, const Eigen::Vector2d & u, double ego_yaw) const
+  {
+    const auto & s0 = ob.pred.front();
+    const auto & st = ob.at(t, cfg_.dt);
+    const double sigma0 = av_risk::directionalSigma(relativeCov(ob, s0, 0.0, ego_yaw), u);
+    return kappa_ * sigma0 + (st.pos - s0.pos).norm();
   }
 
   // Relative position covariance (obstacle prediction, manoeuvre-calibrated if available, + ego).
@@ -423,9 +479,9 @@ FrenetPlanResult FrenetPlanner::plan(
       c.t_lat = t_lat;
       c.t_lon = lon.T;
       c.v1 = v1;
-      c.stop = lon.kind == Lon::Stop;
+      c.stop = lon.kind == Lon::Stop || lon.kind == Lon::Brake;
       // Lateral profile: time domain d(t) at speed; arc-length domain d(s) at low speed / stopping.
-      const bool spatial = lon.kind == Lon::Stop || f0.s_d < cfg_.low_speed;
+      const bool spatial = lon.kind == Lon::Stop || lon.kind == Lon::Brake || f0.s_d < cfg_.low_speed;
       double sd_tmp, sdd_tmp;
       const double lat_len = spatial ?
         std::max(cfg_.min_lateral_length,
@@ -704,6 +760,49 @@ FrenetPlanResult FrenetPlanner::plan(
     res.success = true;
     res.degraded = true;
     res.message = "degraded: safe distance not achievable, collision-free candidate used";
+  }
+  if (!res.success && cfg_.emergency_stop) {
+    // Planned emergency stop: jerk-limited maximum braking, easing to the nearest lane centre (or
+    // holding the current offset). Checked for kinematics and for PHYSICAL collision (no chance
+    // margins, no safe-distance rule): when no candidate can keep the margins, braking as well as
+    // physically possible is the best remaining action. Preference: collision-free, then the one
+    // that stops first.
+    FrenetPlannerConfig phys = cfg_;
+    phys.margin_policy = MarginPolicy::Nominal;
+    phys.dynamic_margin = 0.0;
+    phys.dynamic_geometry = DynamicGeometry::Boxes;
+    const DynamicChecks phys_checks(road_, vp_, phys, checker_, [this](double s) {return refAt(s);}, f0, dynamic);
+    LonProfile brake{Lon::Brake, cfg_.horizon, QuarticPolynomial(0, 0, 0, 0, 0, 1), QuinticPolynomial(0, 0, 0, 1, 0, 0, 1)};
+    brake.s0 = f0.s;
+    brake.v0 = f0.s_d;
+    brake.a0 = f0.s_dd;
+    brake.jb = cfg_.emergency_jerk;
+    brake.bb = cfg_.emergency_decel_fraction * vp_.max_decel;
+    int best_k = -1;
+    bool best_free = false;
+    for (double d1 : {road_.laneCenter(road_.laneOf(f0.d)), f0.d}) {
+      Candidate e = build(d1, cfg_.lat_durations.back(), brake, 0.0);
+      if (!e.kinematic_ok) {
+        continue;
+      }
+      bool free = true;
+      for (std::size_t i = 1; i < e.points.size() && free; ++i) {
+        const auto & p = e.points[i];
+        free = !checker_.collides(map, av_core::Pose2{p.x, p.y, p.yaw}) && !phys_checks.collides(p.x, p.y, p.yaw, p.t);
+      }
+      e.reject_reason = free ? "" : "emergency (physical collision predicted)";
+      res.candidates.push_back(e);
+      if (best_k < 0 || (free && !best_free)) {
+        best_k = static_cast<int>(res.candidates.size()) - 1;
+        best_free = free;
+      }
+    }
+    if (best_k >= 0) {
+      res.best = res.candidates[best_k];
+      res.success = true;
+      res.emergency = true;
+      res.message = best_free ? "emergency stop (planned)" : "emergency stop (planned; collision predicted)";
+    }
   }
   if (!res.success) {
     res.message = res.n_kinematic_ok ? "all kinematically feasible candidates collide" :

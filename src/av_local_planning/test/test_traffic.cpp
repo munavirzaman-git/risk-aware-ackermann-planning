@@ -84,3 +84,23 @@ TEST(Traffic, GateSuppressesPhantomLaneChanges)
   EXPECT_LT(worst_gated, worst_ungated);
   EXPECT_LE(worst_gated, 3);
 }
+
+// Planned emergency stop: with the hybrid policy, emergency stop enabled and braking-aware prediction,
+// a hard-braking lead is handled with zero collisions and zero unplanned fallbacks.
+TEST(Traffic, PlannedEmergencyStopReplacesFallback)
+{
+  const auto vp = vehicle();
+  FrenetPlannerConfig pc;
+  pc.dynamic_geometry = DynamicGeometry::Boxes;
+  pc.margin_policy = MarginPolicy::WorstCase;   // large margins: the most demanding case for the planner
+  pc.emergency_stop = true;
+  for (int seed = 1; seed <= 2; ++seed) {
+    const auto sc = makeTrafficScenario("hard_brake", seed);
+    TrafficLoopConfig cfg;
+    cfg.seed = static_cast<unsigned>(seed);
+    cfg.ca_when_braking = true;
+    const auto r = runTrafficLoop(sc, vp, pc, cfg);
+    EXPECT_EQ(r.collisions, 0) << "seed " << seed;
+    EXPECT_EQ(r.failures, 0) << "seed " << seed;
+  }
+}
