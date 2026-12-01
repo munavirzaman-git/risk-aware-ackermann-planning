@@ -19,7 +19,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 4 | Frenet local planner (static obstacles) | Done |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Done |
 | 6 | Trajectory optimization (CasADi) | Done |
-| 7 | Risk-aware adaptive planning (research contribution) | |
+| 7 | Risk-aware adaptive planning (research contribution) | Next |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | |
 | 9 | Full integration, validator, safe stop | |
 | 10 | Benchmarking, documentation | |
