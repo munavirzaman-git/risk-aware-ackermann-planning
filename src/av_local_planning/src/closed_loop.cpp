@@ -81,10 +81,17 @@ ClosedLoopResult runClosedLoop(
       res.message = "planner failed at t=" + std::to_string(t) + ": " + r.message;
       break;
     }
-    const auto & plan = r.best.points;
+    static const std::vector<DynamicObstacle> kNone;
+    const PlanRecord rec{t, &r.best, &kNone, &sc.obstacles, r.degraded, &planner, &dm, start};
     if (cfg.on_plan) {
-      static const std::vector<DynamicObstacle> kNone;
-      cfg.on_plan(PlanRecord{t, &r.best, &kNone, &sc.obstacles, r.degraded});
+      cfg.on_plan(rec);
+    }
+    std::vector<TrajPoint> plan = r.best.points;
+    if (cfg.post_process) {
+      std::vector<TrajPoint> out;
+      if (cfg.post_process(rec, out)) {
+        plan = std::move(out);
+      }
     }
 
     // Consistency: compare with the previous plan at the same absolute times.
@@ -139,6 +146,8 @@ ClosedLoopResult runClosedLoop(
 
   // Executed-path metrics
   const auto & ex = res.executed;
+  double sum_j2 = 0.0, sum_sr2 = 0.0;
+  int n_d = 0;
   for (std::size_t i = 0; i < ex.size(); ++i) {
     const auto & p = ex[i];
     const auto car = av_core::vehicleBox(vp, p.x, p.y, p.yaw);
@@ -156,11 +165,19 @@ ClosedLoopResult runClosedLoop(
       const double dt = p.t - q.t;
       res.max_abs_jerk = std::max(res.max_abs_jerk, std::abs(p.a - q.a) / dt);
       const double lk = L * p.kappa;
-      res.max_steer_rate = std::max(res.max_steer_rate, L * std::abs(p.kappa - q.kappa) / dt / (1.0 + lk * lk));
+      const double sr = L * std::abs(p.kappa - q.kappa) / dt / (1.0 + lk * lk);
+      res.max_steer_rate = std::max(res.max_steer_rate, sr);
+      sum_j2 += (p.a - q.a) * (p.a - q.a) / (dt * dt);
+      sum_sr2 += sr * sr;
+      ++n_d;
       if (sc.road.laneOf(p.d) != sc.road.laneOf(q.d)) {
         ++res.lane_changes;
       }
     }
+  }
+  if (n_d) {
+    res.rms_jerk = std::sqrt(sum_j2 / n_d);
+    res.rms_steer_rate = std::sqrt(sum_sr2 / n_d);
   }
   int last_sign = 0;
   for (const auto & p : ex) {

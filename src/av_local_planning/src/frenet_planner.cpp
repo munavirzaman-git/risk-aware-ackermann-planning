@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <utility>
 #include <limits>
 #include <stdexcept>
 
@@ -91,55 +93,48 @@ struct LonProfile
 };
 }  // namespace
 
-FrenetPlanResult FrenetPlanner::plan(
-  const CartesianState & ego, const av_core::DistanceMap & map,
-  const std::vector<av_core::OrientedBox> & obstacles, double target_speed, int preferred_lane,
-  double previous_target_d, const std::vector<DynamicObstacle> & dynamic) const
+namespace
 {
-  using Clock = std::chrono::steady_clock;
-  const auto t0 = Clock::now();
-  FrenetPlanResult res;
-
-  // Ego state in Frenet coordinates
-  FrenetState f0;
-  try {
-    const double s_ego = road_.ref.project(ego.x, ego.y);
-    f0 = av_core::cartesianToFrenet(road_.ref.at(s_ego), ego);
-  } catch (const std::domain_error & e) {
-    res.message = std::string("ego state not representable in the road frame: ") + e.what();
-    return res;
-  }
-  const double d_dot0 = f0.d_p * f0.s_d;
-  const double d_ddot0 = f0.d_pp * f0.s_d * f0.s_d + f0.d_p * f0.s_dd;
-  const int pref_lane = std::clamp(preferred_lane, 0, road_.lanes - 1);
-  const int prev_lane = std::isfinite(previous_target_d) ? road_.laneOf(previous_target_d) : -1;
-
-  // Frenet tracks of the moving obstacles' predictions (windowed projection, seeded step to step).
-  std::vector<std::vector<std::pair<double, double>>> obs_sd(dynamic.size());
-  for (std::size_t k = 0; k < dynamic.size(); ++k) {
-    double so = -1.0;
-    for (const auto & st : dynamic[k].pred) {
-      if (so < 0.0) {
-        so = road_.ref.project(st.pos.x(), st.pos.y());   // full search once per obstacle
+// Checks against moving obstacles for one planning cycle (Frenet tracks of their predictions are
+// computed once). Shared by FrenetPlanner::plan (candidates) and FrenetPlanner::validate
+// (externally modified trajectories), so both use exactly the same rules.
+class DynamicChecks
+{
+public:
+  DynamicChecks(
+    const Road & road, const av_core::VehicleParams & vp, const FrenetPlannerConfig & cfg,
+    const av_core::FootprintChecker & checker, std::function<RefPoint(double)> refAt_fn,
+    const FrenetState & f0_in, const std::vector<DynamicObstacle> & dynamic_in)
+  : road_(road), vp_(vp), cfg_(cfg), checker_(checker), refAt(std::move(refAt_fn)), f0(f0_in),
+    dynamic(dynamic_in), obs_sd_(dynamic_in.size()), ego_front(vp.length - vp.rear_overhang)
+  {
+    for (std::size_t k = 0; k < dynamic.size(); ++k) {
+      double so = -1.0;
+      for (const auto & st : dynamic[k].pred) {
+        if (so < 0.0) {
+          so = road_.ref.project(st.pos.x(), st.pos.y());   // full search once per obstacle
+        }
+        double dd = 0.0;
+        for (int it = 0; it < 4; ++it) {   // local Newton refinement on the tabulated reference
+          const RefPoint r = refAt(so);
+          const double c = std::cos(r.theta), sn = std::sin(r.theta);
+          const double along = (st.pos.x() - r.x) * c + (st.pos.y() - r.y) * sn;
+          dd = -(st.pos.x() - r.x) * sn + (st.pos.y() - r.y) * c;
+          so = std::clamp(so + along / std::max(1e-3, 1.0 - r.kappa * dd), 0.0, road_.ref.length());
+        }
+        obs_sd_[k].emplace_back(so, dd);
       }
-      double dd = 0.0;
-      for (int it = 0; it < 4; ++it) {   // local Newton refinement on the tabulated reference
-        const RefPoint r = refAt(so);
-        const double c = std::cos(r.theta), sn = std::sin(r.theta);
-        const double along = (st.pos.x() - r.x) * c + (st.pos.y() - r.y) * sn;
-        dd = -(st.pos.x() - r.x) * sn + (st.pos.y() - r.y) * c;
-        so = std::clamp(so + along / std::max(1e-3, 1.0 - r.kappa * dd), 0.0, road_.ref.length());
-      }
-      obs_sd[k].emplace_back(so, dd);
     }
   }
-  auto obsAt = [&](std::size_t k, double t) {
-      const auto & tr = obs_sd[k];
+
+  std::pair<double, double> obsAt(std::size_t k, double t) const
+  {
+      const auto & tr = obs_sd_[k];
       return tr[std::min(tr.size() - 1, static_cast<std::size_t>(std::max(0.0, std::round(t / cfg_.dt))))];
-    };
-  const double ego_front = vp_.length - vp_.rear_overhang;
-  // Ego footprint circles vs obstacle circles (3 per obstacle) at the same time.
-  auto dynCollides = [&](double x, double y, double yaw, double t) {
+    }
+
+  bool collides(double x, double y, double yaw, double t) const
+  {
       const double c = std::cos(yaw), sn = std::sin(yaw);
       for (const auto & ob : dynamic) {
         if (ob.pred.empty()) {
@@ -163,9 +158,10 @@ FrenetPlanResult FrenetPlanner::plan(
         }
       }
       return false;
-    };
-  // Least safe-distance margin (gap - required) over a candidate: ranks degraded candidates.
-  auto safeDistanceMargin = [&](const std::vector<TrajPoint> & pts) {
+    }
+
+  double margin(const std::vector<TrajPoint> & pts) const
+  {
       double m = std::numeric_limits<double>::infinity();
       for (std::size_t k = 0; k < dynamic.size(); ++k) {
         if (dynamic[k].pred.empty()) {
@@ -182,9 +178,10 @@ FrenetPlanResult FrenetPlanner::plan(
         }
       }
       return m;
-    };
-  // Hard safe-distance check over a whole candidate (needs the gap history, so not per sample).
-  auto safeDistanceViolated = [&](const std::vector<TrajPoint> & pts) {
+    }
+
+  bool violated(const std::vector<TrajPoint> & pts) const
+  {
       const int ego_lane0 = road_.laneOf(f0.d);
       for (std::size_t k = 0; k < dynamic.size(); ++k) {
         if (dynamic[k].pred.empty()) {
@@ -227,7 +224,51 @@ FrenetPlanResult FrenetPlanner::plan(
         }
       }
       return false;
-    };
+    }
+
+private:
+  const Road & road_;
+  const av_core::VehicleParams & vp_;
+  const FrenetPlannerConfig & cfg_;
+  const av_core::FootprintChecker & checker_;
+  std::function<RefPoint(double)> refAt;
+  FrenetState f0;
+  const std::vector<DynamicObstacle> & dynamic;
+  std::vector<std::vector<std::pair<double, double>>> obs_sd_;
+  double ego_front;
+};
+}  // namespace
+
+FrenetPlanResult FrenetPlanner::plan(
+  const CartesianState & ego, const av_core::DistanceMap & map,
+  const std::vector<av_core::OrientedBox> & obstacles, double target_speed, int preferred_lane,
+  double previous_target_d, const std::vector<DynamicObstacle> & dynamic) const
+{
+  using Clock = std::chrono::steady_clock;
+  const auto t0 = Clock::now();
+  FrenetPlanResult res;
+
+  // Ego state in Frenet coordinates
+  FrenetState f0;
+  try {
+    const double s_ego = road_.ref.project(ego.x, ego.y);
+    f0 = av_core::cartesianToFrenet(road_.ref.at(s_ego), ego);
+  } catch (const std::domain_error & e) {
+    res.message = std::string("ego state not representable in the road frame: ") + e.what();
+    return res;
+  }
+  const double d_dot0 = f0.d_p * f0.s_d;
+  const double d_ddot0 = f0.d_pp * f0.s_d * f0.s_d + f0.d_p * f0.s_dd;
+  const int pref_lane = std::clamp(preferred_lane, 0, road_.lanes - 1);
+  const int prev_lane = std::isfinite(previous_target_d) ? road_.laneOf(previous_target_d) : -1;
+
+  // Moving obstacles: same checks for candidates here and for validate() (DynamicChecks).
+  const DynamicChecks dyn_checks(road_, vp_, cfg_, checker_, [this](double s) {return refAt(s);}, f0, dynamic);
+  auto obsAt = [&](std::size_t k, double t) {return dyn_checks.obsAt(k, t);};
+  const double ego_front = vp_.length - vp_.rear_overhang;
+  auto dynCollides = [&](double x, double y, double yaw, double t) {return dyn_checks.collides(x, y, yaw, t);};
+  auto safeDistanceMargin = [&](const std::vector<TrajPoint> & pts) {return dyn_checks.margin(pts);};
+  auto safeDistanceViolated = [&](const std::vector<TrajPoint> & pts) {return dyn_checks.violated(pts);};
 
   // Stop target: in front of the nearest obstacle ahead that overlaps the road.
   double s_stop = -1.0;
@@ -562,6 +603,92 @@ FrenetPlanResult FrenetPlanner::plan(
   }
   res.time_ms = 1e3 * std::chrono::duration<double>(Clock::now() - t0).count();
   return res;
+}
+
+void FrenetPlanner::fillFrenet(std::vector<TrajPoint> & pts) const
+{
+  for (auto & p : pts) {
+    double so = std::clamp(p.s, 0.0, road_.ref.length());
+    double dd = 0.0;
+    for (int it = 0; it < 4; ++it) {   // local Newton projection on the tabulated reference
+      const RefPoint r = refAt(so);
+      const double c = std::cos(r.theta), sn = std::sin(r.theta);
+      const double along = (p.x - r.x) * c + (p.y - r.y) * sn;
+      dd = -(p.x - r.x) * sn + (p.y - r.y) * c;
+      so = std::clamp(so + along / std::max(1e-3, 1.0 - r.kappa * dd), 0.0, road_.ref.length());
+    }
+    p.s = so;
+    p.d = dd;
+  }
+}
+
+std::string FrenetPlanner::validate(
+  const std::vector<TrajPoint> & pts, const av_core::DistanceMap & map, const CartesianState & ego,
+  const std::vector<DynamicObstacle> & dynamic) const
+{
+  if (pts.size() < 2) {
+    return "too short";
+  }
+  FrenetState f0;
+  try {
+    f0 = av_core::cartesianToFrenet(road_.ref.at(road_.ref.project(ego.x, ego.y)), ego);
+  } catch (const std::domain_error &) {
+    return "ego state not representable in the road frame";
+  }
+  // Kinematic limits: the same tests as for candidates.
+  const double L = vp_.wheelbase;
+  for (std::size_t i = 0; i < pts.size(); ++i) {
+    const auto & p = pts[i];
+    if (p.v < -1e-6) {
+      return "reverses";
+    }
+    if (p.v > vp_.max_speed + 1e-6) {
+      return "speed limit";
+    }
+    if (p.a > vp_.max_accel + 1e-6 || p.a < -vp_.max_decel - 1e-6) {
+      return "acceleration limit";
+    }
+    if (std::abs(p.kappa) > kappa_max_ + 1e-9) {
+      return "curvature limit";
+    }
+    if (p.v * p.v * std::abs(p.kappa) > cfg_.max_lat_accel + 1e-6) {
+      return "lateral acceleration limit";
+    }
+    if (i > 0) {
+      const double kd = (p.kappa - pts[i - 1].kappa) / cfg_.dt;
+      const double lk = L * p.kappa;
+      if (L * std::abs(kd) / (1.0 + lk * lk) > vp_.max_steer_rate * cfg_.steer_rate_tolerance) {
+        return "steering rate limit";
+      }
+    }
+  }
+  // Collision (static grid incl. road edges, moving obstacles), safe distance, terminal braking.
+  const DynamicChecks dyn_checks(road_, vp_, cfg_, checker_, [this](double s) {return refAt(s);}, f0, dynamic);
+  for (std::size_t i = 1; i < pts.size(); ++i) {
+    const auto & p = pts[i];
+    if (checker_.collides(map, av_core::Pose2{p.x, p.y, p.yaw}) || dyn_checks.collides(p.x, p.y, p.yaw, p.t)) {
+      return "collision";
+    }
+  }
+  if (!dynamic.empty() && dyn_checks.violated(pts)) {
+    return "safe distance";
+  }
+  const TrajPoint & e = pts.back();
+  const double v = e.v;
+  const double t_stop = v / cfg_.terminal_brake_decel;
+  for (double t = cfg_.dt; t < t_stop + cfg_.dt; t += cfg_.dt) {
+    const double tt = std::min(t, t_stop);
+    const double s = e.s + v * tt - 0.5 * cfg_.terminal_brake_decel * tt * tt;
+    if (s > road_.ref.length()) {
+      break;
+    }
+    const RefPoint r = refAt(s);
+    const av_core::Pose2 p{r.x - std::sin(r.theta) * e.d, r.y + std::cos(r.theta) * e.d, r.theta};
+    if (checker_.collides(map, p) || dyn_checks.collides(p.x, p.y, p.yaw, e.t + tt)) {
+      return "no collision-free terminal braking";
+    }
+  }
+  return "";
 }
 
 }  // namespace av_local_planning

@@ -29,6 +29,9 @@ struct ClosedLoopConfig
   double reset_lateral{0.5};    // [m]
   double reset_heading{0.1};    // [rad]
   std::function<void(const PlanRecord &)> on_plan;   // optional: called after each successful plan
+  // Optional post-processing of the chosen candidate (e.g. trajectory refinement). Return true and
+  // fill `out` to execute `out` instead; the callee is responsible for validating it.
+  std::function<bool(const PlanRecord &, std::vector<TrajPoint> & out)> post_process;
 };
 
 struct ClosedLoopResult
@@ -49,6 +52,8 @@ struct ClosedLoopResult
   double max_abs_accel{0.0};
   double max_abs_jerk{0.0};
   double max_steer_rate{0.0};  // [rad/s] from executed curvature
+  double rms_jerk{0.0};        // [m/s^3] executed, RMS over the run
+  double rms_steer_rate{0.0};  // [rad/s] executed, RMS over the run
   double min_clearance{0.0};
   double plan_time_p95_ms{0.0};
   double final_speed{0.0};

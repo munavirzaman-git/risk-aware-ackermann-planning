@@ -273,3 +273,35 @@ Raw: docs/results/phase6_m2_cpp_vs_python.csv
 | solve time median / p95 | C++ 4.6 / 8.3 ms, Python 5.0 / 9.6 ms |
 
 The METIS version difference has no measurable effect. Solve time is dominated by IPOPT in both.
+
+## Phase 6 M3 — refinement in closed loop (10 Hz replanning, ideal tracking)
+
+Planner: validate() applies exactly the candidate checks (kinematic limits, static + moving collision,
+safe distance with responsibility rule, terminal braking) to any trajectory; moving-obstacle checks
+moved into one shared class (regression: Phase 5 traffic numbers reproduced exactly). Refinement is
+executed only if it passes validate(); otherwise the sampled candidate is executed.
+
+Finding 1 (formulation v1, acceleration as free input): refining every cycle made the EXECUTED ride
+rougher in 5 of 8 scenarios (trial: e.g. slow_lead_blocked RMS jerk 0.385 -> 0.697), although each
+single plan was smoother (M1). Cause: each new plan could start with an acceleration step.
+Fix, formulation v2: acceleration is a state, jerk the input, initial acceleration fixed to the
+current one (continuity across replanning, like the sampled quintics). M2's C++/Python equivalence
+was verified for v1; v1 remains selectable (refine_compare uses it).
+
+Results v2, 5 seeds x 8 scenarios x 3 modes (120 drives). Raw: docs/results/phase6_m3_closed_loop.csv
+0 collisions in every mode.
+
+| Scenario | RMS jerk sampled / every cycle / triggered (>3 m/s^3) | Peak jerk sampled -> triggered |
+|---|---|---|
+| straight, curve, blocked_lane, slow_lead_free, slow_lead_blocked | equal or slightly worse / identical | identical |
+| both_blocked | 0.531 / 0.438 / 0.531 | 2.84 -> 2.46 |
+| cut_in | 1.128 / 1.140 / 1.137 | 7.73 -> 7.73 |
+| hard_brake | 3.124 / 1.929 / 1.962 | 44.13 -> 15.00 |
+
+Finding 2: in normal driving refinement brings no comfort benefit (sampled quintics with consistent
+replanning are already near-optimal). Finding 3: in harsh events it does (hard braking peak jerk
+-66 %, RMS -37 %). Event-triggered refinement keeps normal driving unchanged and the hard-braking
+benefit with ~10 refinements per run instead of ~220. Solve time p95 5-11 ms normally, 33 ms in
+triggered hard braking: the node needs an explicit solver time limit (fallback = sampled candidate).
+Hard-brake planner failures: 4 / 5 / 4 (prediction blind spot from Phase 5, not refinement).
+Refinements rejected by validate(): 158 collision, 28 safe distance; 218 degraded cycles not refined.

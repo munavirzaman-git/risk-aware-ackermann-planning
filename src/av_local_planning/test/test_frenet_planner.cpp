@@ -105,3 +105,28 @@ TEST(FrenetPlanner, UnavoidableCollisionIsReportedAsFailure)
   const auto r = run(sc);
   EXPECT_FALSE(r.success);
 }
+
+// validate() applies exactly the candidate checks: the planner's own chosen trajectory passes, and
+// the same trajectory shifted sideways into the road edge fails.
+TEST(FrenetPlanner, ValidateAcceptsChosenAndRejectsShifted)
+{
+  av_core::VehicleParams vp;
+  vp.wheelbase = 2.865;
+  vp.track_width = 1.54;
+  vp.length = 4.62;
+  vp.width = 1.82;
+  vp.rear_overhang = 0.90;
+  const auto sc = makeRoadScenario("blocked_lane", 1, vp);
+  const auto grid = buildRoadGrid(sc.road, sc.obstacles);
+  const av_core::DistanceMap dm(grid);
+  const FrenetPlanner planner(vp, sc.road, FrenetPlannerConfig{});
+  const auto r = planner.plan(sc.ego, dm, sc.obstacles, sc.target_speed, sc.preferred_lane);
+  ASSERT_TRUE(r.success);
+  EXPECT_EQ(planner.validate(r.best.points, dm, sc.ego), "");
+  auto shifted = r.best.points;
+  for (auto & p : shifted) {
+    p.y -= 3.0;   // towards and past the right road edge
+  }
+  planner.fillFrenet(shifted);
+  EXPECT_NE(planner.validate(shifted, dm, sc.ego), "");
+}

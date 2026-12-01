@@ -19,8 +19,8 @@ else()
 endif()
 message(STATUS "av_trajectory_optimization: CasADi from ${casadi_DIR}")
 
-# Refiner library: no ROS dependency.
-add_library(${PROJECT_NAME} SHARED src/trajectory_refiner.cpp)
+# Refiner library + refinement step (refine -> planner validate): no ROS dependency.
+add_library(${PROJECT_NAME} SHARED src/trajectory_refiner.cpp src/refinement.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
@@ -30,12 +30,15 @@ get_target_property(_cas_inc ${CASADI_TARGET} INTERFACE_INCLUDE_DIRECTORIES)
 if(_cas_inc)
   target_include_directories(${PROJECT_NAME} SYSTEM PUBLIC ${_cas_inc})
 endif()
-target_link_libraries(${PROJECT_NAME} PUBLIC ${CASADI_TARGET})
+target_link_libraries(${PROJECT_NAME} PUBLIC ${CASADI_TARGET} av_local_planning::av_local_planning)
 set_target_properties(${PROJECT_NAME} PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 add_executable(refine_compare src/refine_compare_main.cpp)
-target_link_libraries(refine_compare ${PROJECT_NAME} av_local_planning::av_local_planning)
+target_link_libraries(refine_compare ${PROJECT_NAME})
 set_target_properties(refine_compare PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+add_executable(refine_closed_loop src/refine_closed_loop_main.cpp)
+target_link_libraries(refine_closed_loop ${PROJECT_NAME})
+set_target_properties(refine_closed_loop PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
@@ -44,7 +47,7 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(TARGETS refine_compare DESTINATION lib/${PROJECT_NAME})
+install(TARGETS refine_compare refine_closed_loop DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/compare_cpp_python.py DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -54,5 +57,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(casadi)
+ament_export_dependencies(casadi av_local_planning)
 ament_package()

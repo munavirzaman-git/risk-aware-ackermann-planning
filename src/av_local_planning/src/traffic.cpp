@@ -149,6 +149,9 @@ TrafficLoopResult runTrafficLoop(
   double gap_sum = 0.0;
   int gap_n = 0;
   std::vector<double> times;
+  double sum_j2 = 0.0, sum_sr2 = 0.0, last_a = 0.0, last_kappa = 0.0;
+  int n_d = 0;
+  bool have_last = false;
   const int steps = static_cast<int>(std::round(cfg.duration / dt));
 
   for (int k = 0; k < steps; ++k) {
@@ -232,18 +235,39 @@ TrafficLoopResult runTrafficLoop(
     const auto r = planner.plan(start, dm, {}, sc.target_speed, sc.preferred_lane, prev_d1, dyn);
     times.push_back(1e3 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     if (r.success) {
+      static const std::vector<av_core::OrientedBox> kNoStatic;
+      const PlanRecord rec{t, &r.best, &dyn, &kNoStatic, r.degraded, &planner, &dm, start};
       if (cfg.on_plan) {
-        static const std::vector<av_core::OrientedBox> kNoStatic;
-        cfg.on_plan(PlanRecord{t, &r.best, &dyn, &kNoStatic, r.degraded});
+        cfg.on_plan(rec);
       }
       res.degraded += r.degraded;
       prev = r.best.points;
+      if (cfg.post_process) {
+        std::vector<TrajPoint> out;
+        if (cfg.post_process(rec, out)) {
+          prev = std::move(out);
+        }
+      }
       prev_d1 = r.best.d1;
       const auto & n = prev[1];
       state = av_core::CartesianState{n.x, n.y, n.yaw, n.kappa, n.v, n.a};
       res.max_lat_accel = std::max(res.max_lat_accel, n.v * n.v * std::abs(n.kappa));
       res.max_abs_accel = std::max(res.max_abs_accel, std::abs(n.a));
+      if (have_last) {   // executed comfort (consecutive executed samples)
+        const double j = (n.a - last_a) / dt;
+        const double lk = vp.wheelbase * n.kappa;
+        const double sr = vp.wheelbase * std::abs(n.kappa - last_kappa) / dt / (1.0 + lk * lk);
+        res.max_abs_jerk = std::max(res.max_abs_jerk, std::abs(j));
+        res.max_steer_rate = std::max(res.max_steer_rate, sr);
+        sum_j2 += j * j;
+        sum_sr2 += sr * sr;
+        ++n_d;
+      }
+      last_a = n.a;
+      last_kappa = n.kappa;
+      have_last = true;
     } else {
+      have_last = false;   // emergency braking is not a planned motion: restart comfort metrics
       ++res.failures;   // emergency: brake straight at the vehicle's limit
       prev.clear();
       const double v_new = std::max(0.0, state.v - vp.max_decel * dt);
@@ -256,6 +280,10 @@ TrafficLoopResult runTrafficLoop(
   }
   res.completed = true;
   res.message = "ran full duration";
+  if (n_d) {
+    res.rms_jerk = std::sqrt(sum_j2 / n_d);
+    res.rms_steer_rate = std::sqrt(sum_sr2 / n_d);
+  }
   res.final_speed = state.v;
   res.rss_violation_frac = lead_steps ? static_cast<double>(rss_viol) / lead_steps : 0.0;
   if (gap_n) {

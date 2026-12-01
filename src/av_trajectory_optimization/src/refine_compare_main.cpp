@@ -57,7 +57,9 @@ int main(int argc, char ** argv)
   vp.length = 4.62;
   vp.width = 1.82;
   vp.rear_overhang = 0.90;
-  const TrajectoryRefiner refiner;
+  av_trajectory_optimization::RefinerConfig rcfg;
+  rcfg.jerk_as_input = false;   // v1: the formulation of the Python prototype (M1/M2 cross-check)
+  const TrajectoryRefiner refiner(rcfg);
   std::ofstream f(out);
   f << "run,t,status,objective,solve_ms,iterations,x,y,v,delta,a,delta_dot\n";
   int cases = 0;

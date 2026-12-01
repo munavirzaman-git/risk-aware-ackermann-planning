@@ -72,6 +72,8 @@ struct TrafficLoopConfig
   double rss_brake_max{8.0};      // [m/s^2] lead's maximum braking
   unsigned seed{1};
   std::function<void(const PlanRecord &)> on_plan;   // optional: called after each successful plan
+  // Optional post-processing of the chosen candidate (see ClosedLoopConfig::post_process).
+  std::function<bool(const PlanRecord &, std::vector<TrajPoint> & out)> post_process;
 };
 
 struct TrafficLoopResult
@@ -90,6 +92,10 @@ struct TrafficLoopResult
   double mean_time_gap_following{std::numeric_limits<double>::quiet_NaN()};   // steady following
   double max_lat_accel{0.0};
   double max_abs_accel{0.0};
+  double max_abs_jerk{0.0};     // [m/s^3] executed
+  double rms_jerk{0.0};         // [m/s^3] executed, RMS over the run
+  double max_steer_rate{0.0};   // [rad/s] executed
+  double rms_steer_rate{0.0};   // [rad/s] executed, RMS over the run
   double final_speed{0.0};
   bool passed_lead{false};
   double plan_time_p95_ms{0.0};

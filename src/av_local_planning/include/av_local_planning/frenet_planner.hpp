@@ -135,7 +135,10 @@ struct FrenetPlanResult
   std::vector<Candidate> candidates;   // all candidates (for analysis and visualisation)
 };
 
-// Context of one planning cycle, for offline analysis (e.g. trajectory-optimisation prototyping).
+class FrenetPlanner;
+
+// Context of one planning cycle: for offline analysis and for post-processing the chosen candidate
+// (e.g. trajectory refinement, which must then pass FrenetPlanner::validate with this context).
 struct PlanRecord
 {
   double t{0.0};                                       // simulation time of the cycle
@@ -143,6 +146,9 @@ struct PlanRecord
   const std::vector<DynamicObstacle> * dynamic{nullptr};
   const std::vector<av_core::OrientedBox> * static_obstacles{nullptr};
   bool degraded{false};
+  const FrenetPlanner * planner{nullptr};
+  const av_core::DistanceMap * map{nullptr};
+  av_core::CartesianState start;                       // the state this cycle planned from
 };
 
 class FrenetPlanner
@@ -156,6 +162,16 @@ public:
     const std::vector<av_core::OrientedBox> & obstacles, double target_speed,
     int preferred_lane, double previous_target_d = std::numeric_limits<double>::quiet_NaN(),
     const std::vector<DynamicObstacle> & dynamic = {}) const;
+
+  // Checks an arbitrary trajectory (e.g. an optimiser's refinement of a candidate) with exactly the
+  // candidate checks: kinematic limits, static (incl. road edges) and moving-obstacle collision,
+  // safe distance with the responsibility rule, fail-safe terminal braking. "" = valid, else reason.
+  // Points need t, x, y, yaw, v, a, kappa and s, d (see fillFrenet).
+  std::string validate(
+    const std::vector<TrajPoint> & pts, const av_core::DistanceMap & map,
+    const av_core::CartesianState & ego, const std::vector<DynamicObstacle> & dynamic = {}) const;
+  // Sets s, d of each point by local projection onto the reference, starting from its current s.
+  void fillFrenet(std::vector<TrajPoint> & pts) const;
 
   const av_core::FootprintChecker & checker() const {return checker_;}
   const FrenetPlannerConfig & config() const {return cfg_;}
