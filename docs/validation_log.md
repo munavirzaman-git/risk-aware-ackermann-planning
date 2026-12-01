@@ -255,3 +255,21 @@ and predicted obstacles no worse than the candidate, terminal speed); rejected -
 Solve time median 5.4 ms, p95 9.9 ms. Accepted 97.7 % (rejected: 26 road edge in curves, 14 terminal
 speed). Finding: the gain is longitudinal (speed profiles, especially braking); lateral quintics are
 already near jerk-optimal. Open: whether single-cycle smoothness survives closed-loop replanning (M3).
+
+## Phase 6 M2 — C++ trajectory refiner (av_trajectory_optimization), verified against Python
+
+CasADi 3.8.2 built from source into ~/opt/casadi with IPOPT + MUMPS (no root). METIS download servers
+returned 503, so METIS 5.2 was built from github.com/KarypisLab (the Python wheel bundles METIS 5.1).
+C++ TrajectoryRefiner implements the M1 NLP exactly. Unit tests: harsh braking (peak jerk 50 m/s^3)
+smoothed within all limits and the trust region; malformed input rejected.
+Cross-check on the same 1,760 planning cycles (5 seeds, every 5th cycle):
+Raw: docs/results/phase6_m2_cpp_vs_python.csv
+
+| Check | Result |
+|---|---|
+| status agreement | 1760/1760, all Solve_Succeeded |
+| max state/input difference | 9.68e-07 (IPOPT tol 1e-6) |
+| max objective difference | 4.91e-05 absolute (relative > 1e-3 only where objective <= 4.4e-08) |
+| solve time median / p95 | C++ 4.6 / 8.3 ms, Python 5.0 / 9.6 ms |
+
+The METIS version difference has no measurable effect. Solve time is dominated by IPOPT in both.

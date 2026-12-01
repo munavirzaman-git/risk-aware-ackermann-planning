@@ -169,6 +169,23 @@ towards a vehicle; if one moves towards us, the gap must not shrink). 200 closed
 Gazebo drives with moving traffic (overtake, follow, cut-in, hard braking): zero collisions. Reproduce
 with `bash src/av_simulation/scripts/run_phase5_validation.sh`.
 
+## Building CasADi (needed from Phase 6)
+
+`av_trajectory_optimization` needs CasADi with IPOPT in C++. It is not a ROS package; build it into
+your home directory (no root needed; requires gfortran and system BLAS/LAPACK):
+
+```bash
+git clone --depth 1 --branch 3.8.2 https://github.com/casadi/casadi.git && mkdir casadi/build && cd casadi/build
+cmake .. -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$HOME/opt/casadi -DWITH_IPOPT=ON -DWITH_BUILD_IPOPT=ON \
+  -DWITH_MUMPS=ON -DWITH_BUILD_MUMPS=ON -DWITH_BUILD_METIS=ON -DWITH_LAPACK=ON -DWITH_EXAMPLES=OFF
+make -j8 && make install
+echo 'export LD_LIBRARY_PATH=$HOME/opt/casadi/lib:$LD_LIBRARY_PATH' >> ~/.bashrc
+```
+
+If the bundled METIS download fails, build METIS from github.com/KarypisLab (GKlib + METIS) and point
+CasADi to a folder containing both `metis.h` and `libmetis.so` via the `METIS` environment variable,
+with `-DWITH_BUILD_METIS=OFF`; add METIS's `lib` folder to `LD_LIBRARY_PATH` too.
+
 ## License
 
 Apache-2.0
