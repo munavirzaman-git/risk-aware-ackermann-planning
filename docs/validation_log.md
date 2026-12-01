@@ -234,3 +234,24 @@ Raw: docs/results/phase5_m3_traffic.csv, phase5_m3_gazebo.csv, phase5_m3_gazebo_
 | hard_brake_1 | stopped behind braking lead | 2.51 m / 1.11 s | 0.216 m | 0 / 0 / 0 |
 
 Hard braking is again the tightest case (prediction assumes constant lead speed): input for Phase 7.
+
+## Phase 6 M1 — trajectory refinement prototype (CasADi 3.8.2 + IPOPT, Python)
+
+NLP over the chosen Frenet candidate: kinematic bicycle (RK4, 60 x 0.1 s), cost on tracking, jerk,
+steering rate/acceleration and lateral acceleration; hard limits on steering, rate, acceleration,
+speed, a_y <= 4.0 m/s^2, and a trust region (0.5 m lateral, 1.0 m longitudinal) around the verified
+candidate. Every refinement is re-checked independently (limits, road edges, exact clearance to static
+and predicted obstacles no worse than the candidate, terminal speed); rejected -> candidate is used.
+1,760 dumped planning cycles (static + traffic scenarios, 5 seeds). Raw: docs/results/phase6_m1_refinement.csv
+
+| Metric (mean over 373 active cycles) | Candidate | Refined |
+|---|---|---|
+| peak jerk [m/s^3] | 2.03 | 0.98 (-52 %) |
+| RMS jerk [m/s^3] | 0.53 | 0.39 (-26 %) |
+| hard_brake peak jerk [m/s^3] | 7.60 | 2.62 (-66 %) |
+| steering-rate RMS [rad/s] | 0.008 | 0.007 |
+| peak lateral accel [m/s^2] | 0.92 | 0.92 |
+
+Solve time median 5.4 ms, p95 9.9 ms. Accepted 97.7 % (rejected: 26 road edge in curves, 14 terminal
+speed). Finding: the gain is longitudinal (speed profiles, especially braking); lateral quintics are
+already near jerk-optimal. Open: whether single-cycle smoothness survives closed-loop replanning (M3).

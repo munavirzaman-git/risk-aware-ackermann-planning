@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <limits>
 #include <string>
 #include <vector>
@@ -70,6 +71,7 @@ struct TrafficLoopConfig
   double rss_brake_min{4.0};      // [m/s^2] ego braking guaranteed afterwards
   double rss_brake_max{8.0};      // [m/s^2] lead's maximum braking
   unsigned seed{1};
+  std::function<void(const PlanRecord &)> on_plan;   // optional: called after each successful plan
 };
 
 struct TrafficLoopResult

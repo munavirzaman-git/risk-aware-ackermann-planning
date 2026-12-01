@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,7 @@ struct ClosedLoopConfig
   bool start_from_plan{true};
   double reset_lateral{0.5};    // [m]
   double reset_heading{0.1};    // [rad]
+  std::function<void(const PlanRecord &)> on_plan;   // optional: called after each successful plan
 };
 
 struct ClosedLoopResult

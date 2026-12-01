@@ -36,6 +36,8 @@ add_executable(frenet_closed_loop src/closed_loop_main.cpp)
 target_link_libraries(frenet_closed_loop ${PROJECT_NAME})
 add_executable(traffic_benchmark src/traffic_main.cpp)
 target_link_libraries(traffic_benchmark ${PROJECT_NAME})
+add_executable(dump_cases src/dump_cases_main.cpp)
+target_link_libraries(dump_cases ${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
@@ -53,7 +55,7 @@ target_link_libraries(local_planner_node
   ${geometry_msgs_TARGETS}
   ${visualization_msgs_TARGETS}
 )
-install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark local_planner_node DESTINATION lib/${PROJECT_NAME})
+install(TARGETS frenet_benchmark frenet_closed_loop traffic_benchmark dump_cases local_planner_node DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

@@ -82,6 +82,10 @@ ClosedLoopResult runClosedLoop(
       break;
     }
     const auto & plan = r.best.points;
+    if (cfg.on_plan) {
+      static const std::vector<DynamicObstacle> kNone;
+      cfg.on_plan(PlanRecord{t, &r.best, &kNone, &sc.obstacles, r.degraded});
+    }
 
     // Consistency: compare with the previous plan at the same absolute times.
     if (!prev_plan.empty()) {

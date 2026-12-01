@@ -232,6 +232,10 @@ TrafficLoopResult runTrafficLoop(
     const auto r = planner.plan(start, dm, {}, sc.target_speed, sc.preferred_lane, prev_d1, dyn);
     times.push_back(1e3 * std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     if (r.success) {
+      if (cfg.on_plan) {
+        static const std::vector<av_core::OrientedBox> kNoStatic;
+        cfg.on_plan(PlanRecord{t, &r.best, &dyn, &kNoStatic, r.degraded});
+      }
       res.degraded += r.degraded;
       prev = r.best.points;
       prev_d1 = r.best.d1;

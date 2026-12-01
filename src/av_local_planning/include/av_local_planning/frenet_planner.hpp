@@ -135,6 +135,16 @@ struct FrenetPlanResult
   std::vector<Candidate> candidates;   // all candidates (for analysis and visualisation)
 };
 
+// Context of one planning cycle, for offline analysis (e.g. trajectory-optimisation prototyping).
+struct PlanRecord
+{
+  double t{0.0};                                       // simulation time of the cycle
+  const Candidate * chosen{nullptr};
+  const std::vector<DynamicObstacle> * dynamic{nullptr};
+  const std::vector<av_core::OrientedBox> * static_obstacles{nullptr};
+  bool degraded{false};
+};
+
 class FrenetPlanner
 {
 public:
