@@ -478,3 +478,29 @@ Raw: docs/results/phase7_m4_gazebo_{nominal,risk_aware}.csv
 | slow_lead_blocked_1 | 10.13 m / 8.26 s | 23.36 m / 14.94 s | truth jerk RMS 1.87 -> 1.13 |
 | cut_in_2 | 3.64 m / 22.4 s | 3.67 m / 31.6 s | truth jerk RMS 1.48 -> 2.52 (cost) |
 | hard_brake_1 | 2.90 m / 1.61 s | 12.59 m / 2.49 s | risk-aware stopped further back, then drove around the stopped lead (min clearance 0.94 m during it) |
+
+## Phase 8 M1 — tracking controllers: Pure Pursuit, Stanley, CasADi MPC (cclab, 2026-12-02)
+
+One interface (av_control/tracking.hpp): same time-parameterised rear-axle reference, same command
+(steering angle + speed). Stanley on the front-axle path built from the rear-axle trajectory (exact
+on a circle). MPC: kinematic bicycle, X = [x, y, yaw, v, delta, a], U = [delta_dot, jerk], N = 25 x 0.1 s,
+time-indexed contouring + lag error, soft lateral-acceleration limit (configured 4 m/s^2), warm start,
+40 ms IPOPT budget with counted Pure Pursuit fallback. Tracking simulator with steering-rate limit,
+steering lag, speed-loop lag and delay (for M2/M3). Design: docs/phase8_tracking_design.md.
+
+Finding: an MPC that assumes it gets its planned acceleration, driving a vehicle with a 0.3 s speed loop,
+fell behind schedule and over-corrected (lag error oscillating up to 1.0 m on a 5 -> 11 -> 5 m/s profile;
+Pure Pursuit 0.75 m late and staying late, as it never corrects the schedule). Fix: actuator model
+a = (u - v)/tau_v, command u = v_plan + tau_v a_plan, a_0 estimated from the last command. Max lag
+0.25 m. tau_v must be identified on the vehicle (M4); M3 measures the cost of a wrong value.
+
+Tests: test_tracking 15/15 (workspace 141 tests, 0 failures).
+| Test | Pure Pursuit | Stanley | MPC |
+|---|---|---|---|
+| 1 m offset step, |e| after 8 s | 0.0007 m | 0.0010 m | 0.0000 m |
+| overshoot | 0.043 m | 0.000 m | 0.074 m |
+| max commanded steer rate (limit 0.6) | 0.082 | 0.331 | 0.600 (limit enforced in the plan) |
+| steady circle R 30 m, 8 m/s, max |e| | 0.0032 m | 0.0045 m | 0.0028 m |
+MPC speed profile: max lag 0.250 m, max speed error 0.684 m/s (at reference acceleration steps),
+0 fallbacks; solve time median 3.00 ms, p95 3.65 ms, max 4.46 ms.
+These are correctness tests, not the comparison (M2/M3).

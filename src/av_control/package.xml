@@ -3,7 +3,7 @@
 <package format="3">
   <name>av_control</name>
   <version>0.1.0</version>
-  <description>Trajectory tracking controllers: Pure Pursuit baseline (MPC in Phase 8).</description>
+  <description>Trajectory tracking controllers (Phase 8): Pure Pursuit, Stanley and a CasADi nonlinear MPC behind one interface, plus a tracking simulator with actuator lag and delay.</description>
   <maintainer email="munavirzaman12@gmail.com">Munavir Zaman P K</maintainer>
   <license>Apache-2.0</license>
 

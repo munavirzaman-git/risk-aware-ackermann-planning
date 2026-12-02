@@ -13,13 +13,31 @@ find_package(av_interfaces REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+# CasADi 3.8.2 built from source with IPOPT (Phase 6), for the MPC (override with -Dcasadi_DIR=...).
+find_package(casadi REQUIRED HINTS $ENV{HOME}/opt/casadi $ENV{HOME}/opt/casadi/lib/cmake/casadi)
+if(TARGET casadi::casadi)
+  set(CASADI_TARGET casadi::casadi)
+else()
+  set(CASADI_TARGET casadi)
+endif()
 
-# Controller library: no ROS dependency.
-add_library(${PROJECT_NAME} SHARED src/pure_pursuit.cpp)
+# Controller library: no ROS dependency. Pure Pursuit, Stanley, common interface, tracking simulator.
+add_library(${PROJECT_NAME} SHARED
+  src/pure_pursuit.cpp src/tracking.cpp src/geometric_controllers.cpp src/tracking_sim.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
 )
+
+# MPC (CasADi + IPOPT): separate library so the geometric controllers do not need CasADi.
+add_library(${PROJECT_NAME}_mpc SHARED src/mpc_controller.cpp)
+get_target_property(_cas_inc ${CASADI_TARGET} INTERFACE_INCLUDE_DIRECTORIES)
+if(_cas_inc)
+  # CasADi headers trigger -Wunused-parameter; treat them as system headers.
+  target_include_directories(${PROJECT_NAME}_mpc SYSTEM PUBLIC ${_cas_inc})
+endif()
+target_link_libraries(${PROJECT_NAME}_mpc PUBLIC ${PROJECT_NAME} ${CASADI_TARGET})
+set_target_properties(${PROJECT_NAME}_mpc PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 add_executable(pure_pursuit_node src/pure_pursuit_node.cpp)
 target_link_libraries(pure_pursuit_node
@@ -32,7 +50,7 @@ target_link_libraries(pure_pursuit_node
 )
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
-install(TARGETS ${PROJECT_NAME}
+install(TARGETS ${PROJECT_NAME} ${PROJECT_NAME}_mpc
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -44,7 +62,11 @@ if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)
   ament_add_gtest(test_pure_pursuit test/test_pure_pursuit.cpp)
   target_link_libraries(test_pure_pursuit ${PROJECT_NAME})
+  ament_add_gtest(test_tracking test/test_tracking.cpp TIMEOUT 120)
+  target_link_libraries(test_tracking ${PROJECT_NAME}_mpc)
+  set_target_properties(test_tracking PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE BUILD_RPATH_USE_LINK_PATH TRUE)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
+ament_export_dependencies(casadi)
 ament_package()
