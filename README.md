@@ -20,7 +20,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Done |
 | 6 | Trajectory optimization (CasADi) | Done |
 | 7 | Risk-aware adaptive planning (research contribution) | Done |
-| 8 | MPC tracking vs. Pure Pursuit / Stanley | |
+| 8 | MPC tracking vs. Pure Pursuit / Stanley | Next |
 | 9 | Full integration, validator, safe stop | |
 | 10 | Benchmarking, documentation | |
 
