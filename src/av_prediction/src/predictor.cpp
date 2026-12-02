@@ -44,28 +44,56 @@ std::vector<PredictedState> predictLinear(const KalmanTracker & trk, double hori
   return out;
 }
 
+namespace
+{
+// Frenet initial state of a CV-tracked vehicle and its lateral model d(t) = d0 + d_dot * g(t),
+// g(t) = tau (1 - e^(-t/tau)); shared by predictLaneFollowing and predictLaneFollowingCA so that
+// both use exactly the same lateral prediction.
+struct LaneModel
+{
+  double s0{0.0}, d0{0.0}, sdot{0.0}, ddot{0.0};
+  av_core::RefPoint r0;
+  Eigen::Vector2d t0, n0;
+};
+LaneModel laneModel(
+  const KalmanTracker & trk, const av_core::ReferencePath & ref, double lateral_tau, double lateral_gate)
+{
+  LaneModel m;
+  const Eigen::VectorXd x0 = trk.state();
+  const Eigen::MatrixXd P0 = trk.covariance();
+  m.s0 = ref.project(x0(0), x0(1));
+  m.r0 = ref.at(m.s0);
+  m.t0 = Eigen::Vector2d(std::cos(m.r0.theta), std::sin(m.r0.theta));
+  m.n0 = Eigen::Vector2d(-std::sin(m.r0.theta), std::cos(m.r0.theta));
+  m.d0 = Eigen::Vector2d(x0(0) - m.r0.x, x0(1) - m.r0.y).dot(m.n0);
+  const Eigen::Vector2d v0(x0(2), x0(3));
+  m.sdot = std::max(0.0, v0.dot(m.t0) / std::max(1e-3, 1.0 - m.r0.kappa * m.d0));
+  m.ddot = lateral_tau > 0.0 ? v0.dot(m.n0) : 0.0;
+  if (lateral_gate > 0.0) {
+    const double var_d = m.n0.dot(P0.block<2, 2>(2, 2) * m.n0);
+    if (std::abs(m.ddot) < lateral_gate * std::sqrt(std::max(var_d, 0.0))) {
+      m.ddot = 0.0;
+    }
+  }
+  return m;
+}
+double lateralOffset(const LaneModel & m, double t, double lateral_tau)
+{
+  const double g = lateral_tau > 0.0 ? lateral_tau * (1.0 - std::exp(-t / lateral_tau)) : 0.0;
+  return m.d0 + m.ddot * g;
+}
+}  // namespace
+
 std::vector<PredictedState> predictLaneFollowing(
   const KalmanTracker & trk, const av_core::ReferencePath & ref, double horizon, double dt,
   double lateral_psd, double lateral_tau, double lateral_gate)
 {
   std::vector<PredictedState> out;
-  const Eigen::VectorXd x0 = trk.state();
   const Eigen::MatrixXd P0 = trk.covariance();
   // Frenet state from the tracked Cartesian state.
-  const double s0 = ref.project(x0(0), x0(1));
-  const auto r0 = ref.at(s0);
-  const Eigen::Vector2d t0(std::cos(r0.theta), std::sin(r0.theta)), n0(-std::sin(r0.theta), std::cos(r0.theta));
-  const Eigen::Vector2d p0(x0(0) - r0.x, x0(1) - r0.y);
-  const double d0 = p0.dot(n0);
-  const Eigen::Vector2d v0(x0(2), x0(3));
-  const double sdot = std::max(0.0, v0.dot(t0) / std::max(1e-3, 1.0 - r0.kappa * d0));
-  double ddot = lateral_tau > 0.0 ? v0.dot(n0) : 0.0;
-  if (lateral_gate > 0.0) {
-    const double var_d = n0.dot(P0.block<2, 2>(2, 2) * n0);
-    if (std::abs(ddot) < lateral_gate * std::sqrt(std::max(var_d, 0.0))) {
-      ddot = 0.0;
-    }
-  }
+  const LaneModel lm = laneModel(trk, ref, lateral_tau, lateral_gate);
+  const double s0 = lm.s0, sdot = lm.sdot;
+  const Eigen::Vector2d t0 = lm.t0, n0 = lm.n0;
   // Covariances in the road frame (rotate position and velocity blocks).
   Eigen::Matrix2d Rr;
   Rr << t0.x(), t0.y(), n0.x(), n0.y();   // world -> (along, across)
@@ -80,7 +108,7 @@ std::vector<PredictedState> predictLaneFollowing(
     const auto r = ref.at(s);
     // lateral: offset plus decaying lateral velocity (g = integral of the decay kernel)
     const double g = lateral_tau > 0.0 ? lateral_tau * (1.0 - std::exp(-t / lateral_tau)) : 0.0;
-    const double d = d0 + ddot * g;
+    const double d = lateralOffset(lm, t, lateral_tau);
     PredictedState st;
     st.t = t;
     st.pos = Eigen::Vector2d(r.x - std::sin(r.theta) * d, r.y + std::cos(r.theta) * d);
@@ -108,7 +136,8 @@ std::vector<PredictedState> predictLaneFollowingCA(
   std::vector<PredictedState> out = predictLaneFollowing(cv, ref, horizon, dt, lateral_psd, lateral_tau, lateral_gate);
   const Eigen::VectorXd x = ca.state();
   const Eigen::MatrixXd P = ca.covariance();
-  const double s0 = ref.project(x(0), x(1));
+  const LaneModel lm = laneModel(cv, ref, lateral_tau, lateral_gate);
+  const double s0 = ref.project(x(0), x(1), lm.s0, 5.0);   // CA and CV track the same car: local search
   const auto r0 = ref.at(s0);
   const Eigen::Vector2d t0(std::cos(r0.theta), std::sin(r0.theta)), n0(-t0.y(), t0.x());
   const double d0 = (Eigen::Vector2d(x(0) - r0.x, x(1) - r0.y)).dot(n0);
@@ -130,8 +159,9 @@ std::vector<PredictedState> predictLaneFollowingCA(
     const double s = std::min(s0 + v * te + 0.5 * a * te * te, ref.length());
     const double sdot = t < t_stop ? v + a * t : 0.0;
     // lateral offset from the CV lane-following prediction, re-anchored at the new s
-    const auto rc = ref.at(std::min(ref.project(st.pos.x(), st.pos.y()), ref.length()));
-    const double d = (st.pos - Eigen::Vector2d(rc.x, rc.y)).dot(Eigen::Vector2d(-std::sin(rc.theta), std::cos(rc.theta)));
+    // lateral offset of the CV lane-following prediction, in closed form (re-projecting each predicted
+    // position onto the road cost ~0.7 ms per state, ~55 ms per vehicle: found in Gazebo, Phase 7 M4)
+    const double d = lateralOffset(lm, t, lateral_tau);
     const auto r = ref.at(s);
     const Eigen::Vector2d tt(std::cos(r.theta), std::sin(r.theta)), nn(-tt.y(), tt.x());
     // along-track variance: 1-D CA propagation (uncertainty keeps growing after the mean stops)

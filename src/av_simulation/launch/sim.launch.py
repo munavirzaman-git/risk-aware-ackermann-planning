@@ -194,22 +194,30 @@ def generate_launch_description():
                 os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"))
             start = tuple(float(v) for v in road['start'][:3])
             refine = LaunchConfiguration('refine').perform(context)
+            policy = LaunchConfiguration('margin_policy').perform(context)
+            planner_extra = {
+                'planner.margin_policy': policy,
+                'planner.dynamic_geometry': LaunchConfiguration('dynamic_geometry').perform(context),
+                'planner.emergency_stop': LaunchConfiguration('emergency_stop').perform(context) == 'true'}
+            planner_files = [os.path.join(share, 'config', 'risk_calibration.yaml')] if policy == 'risk_aware' else []
             if refine == 'off':
                 actions.append(Node(
                     package='av_local_planning', executable='local_planner_node', output='screen',
-                    parameters=[vehicle_params, road_file, sim_time]))
+                    parameters=[vehicle_params, road_file, sim_time, planner_extra] + planner_files))
             else:   # same planner + trajectory refinement (needs av_trajectory_optimization / CasADi)
                 actions.append(Node(
                     package='av_trajectory_optimization', executable='refined_local_planner_node',
                     name='local_planner', output='screen',
-                    parameters=[vehicle_params, road_file, sim_time, {'refine_mode': refine}]))
+                    parameters=[vehicle_params, road_file, sim_time, {'refine_mode': refine}, planner_extra]
+                    + planner_files))
             actions.append(Node(
                 package='av_control', executable='pure_pursuit_node', output='screen',
                 parameters=[vehicle_params, sim_time]))
             if road.get('traffic'):
                 actions.append(Node(
                     package='av_perception_sim', executable='traffic_node', output='screen',
-                    parameters=[road_file, sim_time, {'gazebo_world': 'empty_test'}]))
+                    parameters=[road_file, sim_time, {'gazebo_world': 'empty_test',
+                                'ca_when_braking': LaunchConfiguration('ca_when_braking').perform(context) == 'true'}]))
         elif scenario_file:
             scenario_file = os.path.abspath(os.path.expanduser(scenario_file))
             sc = load_scenario(scenario_file)
@@ -287,6 +295,12 @@ def generate_launch_description():
                               description="Vehicle visual: 'mesh' or 'primitive'"),
         DeclareLaunchArgument('scenario', default_value='',
                               description='Global-planning scenario file (ROS parameter YAML)'),
+        DeclareLaunchArgument('margin_policy', default_value='nominal',
+                              description='moving-obstacle margins: nominal | worstcase | risk_aware (Phase 7)'),
+        DeclareLaunchArgument('dynamic_geometry', default_value='circles', description='circles | boxes'),
+        DeclareLaunchArgument('emergency_stop', default_value='false', description='planned emergency stop'),
+        DeclareLaunchArgument('ca_when_braking', default_value='false',
+                              description='perception: lane-following CA prediction for braking vehicles'),
         DeclareLaunchArgument('refine', default_value='off',
                               description="trajectory refinement: off | triggered | always"),
         DeclareLaunchArgument('road_scenario', default_value='',

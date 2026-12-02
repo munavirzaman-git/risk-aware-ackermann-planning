@@ -73,6 +73,33 @@ public:
     loadVehicle();
     loadRoad();
     cfg_.max_lat_accel = declare_parameter("planner.max_lat_accel", cfg_.max_lat_accel);
+    // Phase 7: margin policy, geometry, planned emergency stop, calibration (defaults = Phase 5).
+    const std::string policy = declare_parameter("planner.margin_policy", std::string("nominal"));
+    cfg_.margin_policy = policy == "worstcase" ? MarginPolicy::WorstCase :
+      (policy == "risk_aware" ? MarginPolicy::RiskAware : MarginPolicy::Nominal);
+    cfg_.dynamic_geometry = declare_parameter("planner.dynamic_geometry", std::string("circles")) == "boxes" ?
+      DynamicGeometry::Boxes : DynamicGeometry::Circles;
+    cfg_.emergency_stop = declare_parameter("planner.emergency_stop", cfg_.emergency_stop);
+    cfg_.risk_eps = declare_parameter("planner.risk_eps", cfg_.risk_eps);
+    {
+      const std::vector<double> none;
+      const auto ch = declare_parameter("risk.calibration.horizons", none);
+      const auto sl = declare_parameter("risk.calibration.steady_lon", none);
+      const auto st = declare_parameter("risk.calibration.steady_lat", none);
+      const auto ml = declare_parameter("risk.calibration.maneuver_lon", none);
+      const auto mt = declare_parameter("risk.calibration.maneuver_lat", none);
+      const auto cap = declare_parameter("risk.calibration.lat_cap", none);
+      if (!ch.empty()) {
+        cfg_.calibration = std::make_shared<const av_risk::ManeuverCalibration>(
+          av_risk::ManeuverCalibration::fromScales(ch, sl, st, ml, mt, cap));
+      }
+    }
+    if (cfg_.margin_policy == MarginPolicy::RiskAware && !cfg_.calibration) {
+      RCLCPP_WARN(get_logger(), "risk_aware without risk.calibration.*: using the RAW predicted covariance");
+    }
+    RCLCPP_INFO(get_logger(), "margins: %s, geometry %s, emergency stop %s, calibration %s", policy.c_str(),
+      cfg_.dynamic_geometry == DynamicGeometry::Boxes ? "boxes" : "circles", cfg_.emergency_stop ? "on" : "off",
+      cfg_.calibration ? "loaded" : "none");
     reset_lat_ = declare_parameter("reset_lateral", 0.5);
     reset_head_ = declare_parameter("reset_heading", 0.1);
     valid_for_ = declare_parameter("trajectory_valid_for", 0.5);
@@ -209,6 +236,8 @@ private:
         }
         DynamicObstacle d;
         d.id = static_cast<int>(o.id);
+        d.evidence.lon = o.maneuver_lon;
+        d.evidence.lat = o.maneuver_lat;
         d.length = o.length;
         d.width = o.width;
         for (std::size_t i = k0; i < o.states.size(); ++i) {
@@ -270,7 +299,7 @@ private:
       }
       prev_stamp_ = now;
       prev_d1_ = r.best.d1;
-      publishTrajectory(prev_, now, source);
+      publishTrajectory(prev_, now, r.emergency ? std::string("frenet_emergency") : source);
       publishCandidates(r);
     } else {
       ++failures_;

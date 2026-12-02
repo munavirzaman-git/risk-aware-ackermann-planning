@@ -1,0 +1,5 @@
+road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc,cmd_jerk_max,cmd_jerk_rms,truth_jerk_max,truth_jerk_rms,refined_frac,emergency_cycles
+slow_lead_free_1,reached end of road,51.24,611.00,13.000,13.050,0.1320,0.4137,0.2620,1.569,0,0,15.942,5.034,1.731,0.3131,4.239,0.6594,0.000,0
+slow_lead_blocked_1,reached end of road,67.86,611.00,8.742,12.463,0.1109,0.3485,0.2199,1.380,0,0,10.127,8.259,3.553,0.5664,8.494,1.8718,0.000,0
+cut_in_2,reached end of road,59.62,611.00,10.734,12.081,0.1275,0.3813,0.2651,3.499,0,0,3.644,22.399,7.181,0.7419,13.961,1.4784,0.000,0
+hard_brake_1,stopped for 5 s,26.52,166.00,0.002,12.040,0.0447,0.0840,0.0771,1.575,0,0,2.896,1.615,3.327,0.7809,6.918,1.3067,0.000,0

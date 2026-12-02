@@ -8,13 +8,16 @@
 // 95 % of the scenario speed (or 15 s pass), traffic is held at its scenario offset RELATIVE to the
 // ego (unphysical, deliberate); then the script clock starts, shifted to where the ego is.
 // Perception: noisy positions (sigma 0.15 m, 10 Hz) -> per-vehicle CV Kalman filter -> lane-following
-// prediction with significance-gated lateral velocity (8 s), as validated in Phase 5 M1/M2.
+// prediction with significance-gated lateral velocity (8 s), as validated in Phase 5 M1/M2. A CA filter
+// runs beside each CV filter for manoeuvre evidence (published); with ca_when_braking, vehicles with
+// braking evidence are predicted with lane-following constant acceleration (Phase 7 M3a).
 //
 //   sub  /ground_truth/odom              ego truth (scenario timing only; never used for perception)
 //   pub  /perception/predicted_objects   av_interfaces/PredictedObjects (10 Hz)
 //   pub  /traffic/ground_truth           av_interfaces/PredictedObjects, one state each (for monitors)
 //   pub  /perception/markers             visualization_msgs/MarkerArray (cars, predictions, 2-sigma)
 
+#include <chrono>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -33,6 +36,7 @@
 #include "av_local_planning/traffic.hpp"
 #include "av_prediction/kalman_tracker.hpp"
 #include "av_prediction/predictor.hpp"
+#include "av_risk/maneuver_calibration.hpp"
 #include "nav_msgs/msg/odometry.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "visualization_msgs/msg/marker_array.hpp"
@@ -86,7 +90,9 @@ public:
     updates_.assign(traffic_.size(), 0);
     for (std::size_t i = 0; i < traffic_.size(); ++i) {
       trackers_.emplace_back(av_prediction::MotionModel::CV, 1.0, meas_sigma_);
+      ca_trackers_.emplace_back(av_prediction::MotionModel::CA, 2.0, meas_sigma_);
     }
+    ca_when_braking_ = declare_parameter("ca_when_braking", false);
     horizon_ = declare_parameter("prediction_horizon", 8.0);
     trigger_ratio_ = declare_parameter("start_speed_ratio", 0.95);
     trigger_timeout_ = declare_parameter("start_timeout", 15.0);
@@ -180,6 +186,7 @@ private:
       return;
     }
     const auto stamp = now();
+    const auto wall0 = std::chrono::steady_clock::now();
     av_interfaces::msg::PredictedObjects preds, truth;
     preds.header.stamp = truth.header.stamp = stamp;
     preds.header.frame_id = truth.header.frame_id = "map";
@@ -206,17 +213,29 @@ private:
       truth.objects.push_back(t);
       // perception: noisy measurement -> Kalman filter -> prediction
       auto & trk = trackers_[i];
+      auto & ca = ca_trackers_[i];
       if (trk.initialised()) {
         trk.predict(0.1);
+        ca.predict(0.1);
       }
-      trk.update(w.x() + noise_(rng_), w.y() + noise_(rng_));
+      const double zy = w.y() + noise_(rng_);   // explicit draw order (see Phase 7 M2 log)
+      const double zx = w.x() + noise_(rng_);
+      trk.update(zx, zy);
+      ca.update(zx, zy);
       if (++updates_[i] < 10) {   // 1 s of tracking before predictions are published
         continue;
       }
-      const auto pred = av_prediction::predictLaneFollowing(trk, road_->ref, horizon_, 0.1, 0.05, 2.0, 2.0);
+      auto pred = av_prediction::predictLaneFollowing(trk, road_->ref, horizon_, 0.1, 0.05, 2.0, 2.0);
+      const auto ev = av_risk::detectManeuver(trk, ca, pred.front().yaw);
       av_interfaces::msg::PredictedObject o;
       o.id = static_cast<uint32_t>(i);
       o.model = av_interfaces::msg::PredictedObject::MODEL_CONSTANT_VELOCITY;
+      if (ca_when_braking_ && ev.lon) {   // braking evidence: lane-following constant acceleration
+        pred = av_prediction::predictLaneFollowingCA(trk, ca, road_->ref, horizon_, 0.1, 0.05, 2.0, 2.0);
+        o.model = av_interfaces::msg::PredictedObject::MODEL_CONSTANT_ACCELERATION;
+      }
+      o.maneuver_lon = ev.lon;
+      o.maneuver_lat = ev.lat;
       o.length = tv.length;
       o.width = tv.width;
       visualization_msgs::msg::Marker line;
@@ -277,11 +296,18 @@ private:
     pred_pub_->publish(preds);
     truth_pub_->publish(truth);
     marker_pub_->publish(ma);
+    // A tick longer than its period makes every prediction stale (Phase 7 M4: the CA predictor once
+    // took ~1.4 s per tick and predictions reached the planner ~1 s old). Never let that be silent.
+    const double ms = 1e3 * std::chrono::duration<double>(std::chrono::steady_clock::now() - wall0).count();
+    if (ms > 100.0) {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000, "perception tick took %.0f ms (budget 100 ms)", ms);
+    }
   }
 
   std::unique_ptr<av_local_planning::Road> road_;
   std::vector<TrafficVehicle> traffic_;
-  std::vector<av_prediction::KalmanTracker> trackers_;
+  std::vector<av_prediction::KalmanTracker> trackers_, ca_trackers_;
+  bool ca_when_braking_{false};
   std::vector<int> updates_;
   std::vector<av_local_planning::TrafficPose> poses_;
   std::string world_;

@@ -5,5 +5,6 @@ install(DIRECTORY launch worlds config rviz scenarios road_scenarios traffic_sce
 install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py
   scripts/steering_step_test.py scripts/road_run_monitor.py
   scripts/run_phase5_validation.sh
-  scripts/run_phase6_validation.sh DESTINATION lib/${PROJECT_NAME})
+  scripts/run_phase6_validation.sh
+  scripts/run_phase7_validation.sh DESTINATION lib/${PROJECT_NAME})
 ament_package()

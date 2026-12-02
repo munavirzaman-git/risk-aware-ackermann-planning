@@ -450,3 +450,31 @@ Hypothesis verdict. Supported: hybrid is far less conservative than worst-case a
 (tails, RSS), especially under high uncertainty. Not supported in full: "as safe as worst-case" holds for
 collisions (0 vs 0) but not for tails - in cut-ins worst-case keeps TTC p5 1.8-3.7 s vs hybrid 0.6-1.5 s.
 Hybrid sits between the two: close to nominal in progress, close to worst-case in collision safety.
+
+## Phase 7 M4 — hybrid risk-aware planner in ROS 2 + Gazebo (Phase 7 complete)
+
+ROS integration: PredictedObject carries manoeuvre evidence; traffic_node runs a CA filter per vehicle,
+detects manoeuvres, switches braking vehicles to lane-following CA prediction; local_planner_node takes
+planner.margin_policy / dynamic_geometry / emergency_stop and the calibration (risk.calibration.*,
+exported by av_risk fit_calibration; shipped file reproduced exactly on cclab).
+
+Finding (real-time systems): the first Gazebo run collided (nominal AND risk-aware: up to 272 collision
+samples) although the library experiment had 0 collisions in 2,160 drives. Cause: predictions reached
+the planner ~1.0-1.2 s old. The lane-following CA predictor re-projected each of its 81 states onto the
+700 m road (54.7 ms per vehicle); during the set-up phase all 25 platoon cars showed acceleration
+evidence, so one perception tick took ~1.4 s. The stepped library simulation hid the cost entirely.
+Fix: closed-form lateral offset shared by both lane-following predictors + seeded local projection:
+1.27 ms per vehicle, worst tick 32 ms (budget 100 ms). Outputs identical to 1.1e-13; traffic and policy
+benchmarks old vs new bit for bit (0 differing fields, 88 runs); all recorded results stand.
+Guards added: perception warns when a tick exceeds 100 ms; validation script reports overruns.
+
+Gazebo after the fix (one run each; demonstration, not statistics): 0 collisions, 0 fallbacks, 0
+emergency stops, 0 resets, 0 stale predictions in all 8 drives.
+Raw: docs/results/phase7_m4_gazebo_{nominal,risk_aware}.csv
+
+| Run | nominal min gap / TTC | risk-aware min gap / TTC | Note |
+|---|---|---|---|
+| slow_lead_free_1 | 15.94 m / 5.03 s | 42.32 m / 110.9 s | both overtake |
+| slow_lead_blocked_1 | 10.13 m / 8.26 s | 23.36 m / 14.94 s | truth jerk RMS 1.87 -> 1.13 |
+| cut_in_2 | 3.64 m / 22.4 s | 3.67 m / 31.6 s | truth jerk RMS 1.48 -> 2.52 (cost) |
+| hard_brake_1 | 2.90 m / 1.61 s | 12.59 m / 2.49 s | risk-aware stopped further back, then drove around the stopped lead (min clearance 0.94 m during it) |

@@ -1,0 +1,12 @@
+# Hybrid risk-aware calibration (Phase 7), fitted by av_risk fit_calibration on the Phase 5
+# prediction generators, seeds 1-25, q = 0.98, onset excluded, lane-keeping cap, CA when braking.
+/**:
+  ros__parameters:
+    risk:
+      calibration:
+        horizons: [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        steady_lon: [0.351349, 0.306271, 0.339481, 0.375745, 0.420196, 0.466378]
+        steady_lat: [0.250903, 1.33686, 1.9269, 1.60806, 1.44098, 1.34645]
+        maneuver_lon: [0.385688, 0.174754, 0.0736436, 0.0211795, 0.00781201, 0.00340264]
+        maneuver_lat: [1.67953, 1.71949, 1.70925, 1.67822, 1.6402, 1.60467]
+        lat_cap: [0.0967958, 0.0998192, 0.108965, 0.155871, 0.282922, 0.457342]

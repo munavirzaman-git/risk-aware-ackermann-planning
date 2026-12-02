@@ -38,6 +38,11 @@ public:
     const std::vector<double> & horizons,
     const std::vector<std::vector<double>> (&z2_lon)[2],
     const std::vector<std::vector<double>> (&z2_lat)[2], double q);
+  // Rebuild from stored factors (e.g. a parameter file written by fit_calibration).
+  static ManeuverCalibration fromScales(
+    const std::vector<double> & horizons, const std::vector<double> & steady_lon,
+    const std::vector<double> & steady_lat, const std::vector<double> & man_lon,
+    const std::vector<double> & man_lat, const std::vector<double> & lat_cap);
   Eigen::Matrix2d apply(const Eigen::Matrix2d & cov, double t, double motion_yaw, const ManeuverEvidence & ev) const;
   double scaleLon(double t, bool maneuver) const {return cal_[maneuver ? 1 : 0].scaleLon(t);}
   double scaleLat(double t, bool maneuver) const {return cal_[maneuver ? 1 : 0].scaleLat(t);}

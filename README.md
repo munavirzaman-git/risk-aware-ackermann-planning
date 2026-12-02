@@ -19,7 +19,7 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 4 | Frenet local planner (static obstacles) | Done |
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Done |
 | 6 | Trajectory optimization (CasADi) | Done |
-| 7 | Risk-aware adaptive planning (research contribution) | Next |
+| 7 | Risk-aware adaptive planning (research contribution) | Done |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | |
 | 9 | Full integration, validator, safe stop | |
 | 10 | Benchmarking, documentation | |
@@ -179,6 +179,25 @@ ride rougher (acceleration steps at each replan); with acceleration as a state t
 normal driving, and the benefit is confined to harsh events (library hard braking: peak jerk 44 -> 15
 m/s^3). Event-triggered refinement therefore runs only for harsh candidates. In Gazebo, harsh plans
 were rare and executed jerk is dominated by the vehicle and physics: no measurable comfort effect.
+
+## Phase 7 — Risk-aware planning (research contribution)
+
+Question: can uncertainty-sized margins be safer than fixed nominal margins and far less conservative
+than worst-case margins? Linearised chance constraints were verified exactly by Monte Carlo, but on
+realistic traffic a Gaussian built on the predictions broke its promise (a "1 %" margin was exceeded
+26 % of the time behind a braking car), and no calibration of present evidence could fix it: the onset
+of a manoeuvre is unpredictable. The resulting hybrid design gives each risk the tool that fits it:
+RSS distance for braking onset, a responsibility rule for cut-ins, and chance constraints only for what
+Gaussians describe, with onset-excluded, manoeuvre-conditioned calibration and a lane-keeping cap
+(without it the planner froze beside neighbours: the freezing robot problem).
+
+Experiment: 3 policies x 4 traffic scenarios x 3 noise levels x 2 friction values x 30 paired seeds
+(2,160 drives). Hybrid: 0/720 runs with a collision (nominal 3/720), better 5th-percentile TTC and gap
+than nominal in all 24 conditions, 8-61 % more progress than worst-case (Wilcoxon, Holm-corrected,
+p <= 0.0005) at a 1-7 % progress cost vs nominal; robust to perception noise 3x beyond its calibration.
+Not supported in full: worst-case keeps larger tails in cut-ins. In Gazebo (8 drives) 0 collisions,
+after finding that a prediction step too slow for real time had made predictions ~1 s stale; a stepped
+simulation hid it. Details: docs/validation_log.md, docs/results/phase7_*.
 
 ## Building CasADi (needed from Phase 6)
 

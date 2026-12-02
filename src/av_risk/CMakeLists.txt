@@ -22,6 +22,8 @@ target_link_libraries(${PROJECT_NAME} PUBLIC Eigen3::Eigen av_prediction::av_pre
 
 add_executable(risk_eval src/risk_eval_main.cpp)
 target_link_libraries(risk_eval ${PROJECT_NAME})
+add_executable(fit_calibration src/fit_calibration_main.cpp)
+target_link_libraries(fit_calibration ${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
@@ -30,7 +32,7 @@ install(TARGETS ${PROJECT_NAME}
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
 )
-install(TARGETS risk_eval DESTINATION lib/${PROJECT_NAME})
+install(TARGETS risk_eval fit_calibration DESTINATION lib/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_gtest REQUIRED)

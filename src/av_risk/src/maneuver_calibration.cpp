@@ -60,6 +60,20 @@ ManeuverCalibration ManeuverCalibration::fit(
   return m;
 }
 
+ManeuverCalibration ManeuverCalibration::fromScales(
+  const std::vector<double> & horizons, const std::vector<double> & steady_lon,
+  const std::vector<double> & steady_lat, const std::vector<double> & man_lon,
+  const std::vector<double> & man_lat, const std::vector<double> & lat_cap)
+{
+  ManeuverCalibration m;
+  m.cal_[0] = CovarianceCalibration(horizons, steady_lon, steady_lat);
+  m.cal_[1] = CovarianceCalibration(horizons, man_lon, man_lat);
+  if (!lat_cap.empty()) {
+    m.setLateralCap(horizons, lat_cap);
+  }
+  return m;
+}
+
 Eigen::Matrix2d ManeuverCalibration::apply(
   const Eigen::Matrix2d & cov, double t, double motion_yaw, const ManeuverEvidence & ev) const
 {

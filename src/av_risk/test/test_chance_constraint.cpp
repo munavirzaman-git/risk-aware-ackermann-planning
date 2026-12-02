@@ -170,3 +170,34 @@ TEST(ManeuverCalibration, LateralCapOnlyWithoutLateralEvidence)
   const Eigen::Matrix2d b = cal.apply(cov, 3.5, 0.0, lane_change);
   EXPECT_NEAR(b(1, 1), 1.0 * s_t, 1e-9);                   // no cap with lateral evidence
 }
+
+// A calibration rebuilt from its exported tables (as the planner node does from the parameter file)
+// behaves exactly like the fitted one.
+TEST(ManeuverCalibration, FromScalesRoundTrip)
+{
+  const std::vector<double> h{1.0, 3.0, 6.0};
+  std::vector<std::vector<double>> zl[2] = {{{1.0, 2.0}, {3.0}, {4.0}}, {{5.0}, {6.0}, {7.0}}};
+  std::vector<std::vector<double>> zt[2] = {{{0.5}, {1.5}, {2.5}}, {{3.5}, {4.5}, {5.5}}};
+  auto fitted = ManeuverCalibration::fit(h, zl, zt, 0.98);
+  fitted.setLateralCap(h, {0.1, 0.2, 0.4});
+  std::vector<double> sl, st, ml, mt;
+  for (double t : h) {
+    sl.push_back(fitted.scaleLon(t, false));
+    st.push_back(fitted.scaleLat(t, false));
+    ml.push_back(fitted.scaleLon(t, true));
+    mt.push_back(fitted.scaleLat(t, true));
+  }
+  const auto rebuilt = ManeuverCalibration::fromScales(h, sl, st, ml, mt, {0.1, 0.2, 0.4});
+  Eigen::Matrix2d cov;
+  cov << 3.0, 0.4, 0.4, 2.0;
+  for (double t : {0.5, 2.0, 4.5, 7.0}) {
+    for (bool lon : {false, true}) {
+      for (bool lat : {false, true}) {
+        ManeuverEvidence ev;
+        ev.lon = lon;
+        ev.lat = lat;
+        EXPECT_TRUE(fitted.apply(cov, t, 0.3, ev).isApprox(rebuilt.apply(cov, t, 0.3, ev), 1e-12));
+      }
+    }
+  }
+}
