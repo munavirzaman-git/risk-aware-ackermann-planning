@@ -713,3 +713,15 @@ advantage does not survive realistic localization: its position feedback reprodu
 along-road error (and its staleness, until compensated) and adds 6-15 % jerk, while the open-loop speed
 law of PP/Stanley is immune. A controller cannot be more accurate than the state it closes the loop on.
 Raw: docs/results/phase8_m4{,c,d,e}_gazebo*.csv
+
+## Phase 7 M4 rerun — on the all-wheel-braking vehicle (cclab, 2026-12-03)
+
+Same 8 drives (run_phase7_validation.sh) after the Phase 8 M4a fix (braking 6.0 instead of ~4.9 m/s^2)
+and the Phase 8 M2 Pure Pursuit end-of-path fix. Previous results kept as
+docs/results/phase7_m4_gazebo_*_rearbrake.csv. 8/8: 0 collisions, 0 fallbacks, 0 planned emergency
+stops, 0 resets. Min gap / TTC nominal: 15.94/5.03, 10.13/8.26, 3.65/22.8, 2.91/1.62; risk-aware:
+42.32/110.9, 23.36/14.94, 3.67/32.4, 12.62/2.49 (before: identical within 0.03 m and 0.8 s).
+Predicted a larger nominal hard_brake gap; not observed: no drive demanded more than the old ~4.9 m/s^2
+(no planned emergency stop was triggered; normal stops brake below the cap), so the cap never acted and
+the Phase 7 Gazebo results stand. Consequence: the planned emergency stop at full max_decel has never been
+executed in Gazebo; Phase 9 fault injection should exercise it.
