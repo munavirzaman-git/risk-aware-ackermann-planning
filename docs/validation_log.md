@@ -550,3 +550,49 @@ the geometric controllers always fall behind. Comfort is set by the plan, not th
 ideal actuator. Hypotheses 1 and 2 supported; 3 (mismatch) is M3.
 Real time (single thread, cclab): MPC solve median 2.61 ms, p95 5.76 ms, max 7.11 ms (budget 40 ms);
 0 fallbacks in 720 benchmark runs. Figures: docs/results/phase8_m2_{curve_speed,hard_brake}_1.png.
+
+## Phase 8 M3 — robustness to model mismatch; baseline gain sensitivity (cclab, 2026-12-03)
+
+Same 240 plan sequences as M2; 27 plant conditions as parallel processes (973 s): speed-loop lag
+0.15/0.3/0.5 s told or not told to the controllers, steering lag 0.1/0.2 s and delay 0.05/0.1/0.15 s
+(modelled by nobody), "combined" (lag 0.3 told + steering lag 0.1 + delay 0.1), and baseline gains
+(PP lookahead time 0.5/1.2, min 2/5 m; Stanley k 0.5/2/4) in the nominal and combined plants.
+MPC frozen as in M2. Paired Wilcoxon, Holm over 200 tests. Raw and summaries: docs/results/phase8_m3/.
+Under mismatch a would-be planner reset is an outcome (controller left the planner's 0.5 m / 0.1 rad
+envelope): references with resets per controller below. After a reset the replay is not exact, so
+magnitudes in rows with many resets describe a vehicle the live planner would have reset; every
+table also with --exact-only (summary_exact.csv), which agrees in direction wherever testable.
+
+References with would-be resets (of 240), PP / ST / MPC:
+nominal 5/0/0; lag0.5 told 12/6/2; lag 0.15/0.3/0.5 untold 106/99/223, 179/174/232, 207/206/236;
+steer 0.1/0.2: 3/0/0, 2/0/0; delay 0.05/0.1/0.15: 6/1/174, 60/59/217, 102/104/223; combined 64/62/163.
+
+Medians PP / ST / MPC:
+| condition | cross-track max, turning [m] | steer rate RMS, turning | lag RMS [m] | jerk RMS |
+|---|---|---|---|---|
+| nominal | 0.176 / 0.010 / 0.0045 | 0.017 / 0.015 / 0.014 | 0.062 / 0.034 / 0.010 | 0.35 / 0.35 / 0.33 |
+| lag 0.5 told | 0.177 / 0.009 / 0.0045 | 0.017 / 0.015 / 0.014 | 0.103 / 0.072 / 0.009 | 0.56 / 0.56 / 0.34 |
+| lag 0.3 untold | 0.177 / 0.013 / 0.087 | 0.017 / 0.015 / 0.014 | 0.59 / 0.59 / 3.36 | 0.28 / 0.28 / 0.16 |
+| steer lag 0.1 | 0.132 / 0.041 / 0.016 | 0.014 / 0.016 / 0.015 | 0.056 / 0.038 / 0.010 | 0.35 / 0.35 / 0.33 |
+| steer lag 0.2 | 0.102 / 0.079 / 0.081 (MPC-ST n.s.) | 0.013 / 0.017 / 0.044 | 0.033 / 0.042 / 0.011 | 0.35 / 0.35 / 0.33 |
+| delay 0.05 | 0.154 / 0.027 / 0.014 | 0.017 / 0.016 / 0.014 | 0.090 / 0.074 / 0.345 | 0.35 / 0.35 / 0.28 |
+| delay 0.15 | 0.107 / 0.072 / 0.304 | 0.017 / 0.020 / 0.154 | 0.28 / 0.28 / 1.34 | 0.35 / 0.35 / 0.35 |
+| combined | 0.086 / 0.095 / 0.532 | 0.015 / 0.020 / 0.194 | 0.190 / 0.193 / 0.071 | 0.46 / 0.46 / 0.36 |
+Max ahead of plan, worst case [m] PP / ST / MPC: nominal 0.14 / 0.06 / 0.06; lag 0.5 told 1.92 / 1.92 /
+1.33; delay 0.05 0.50 / 0.50 / 6.78; lag 0.3 untold 3.48 / 3.48 / 31.7 (after resets; see above).
+MPC fallbacks: 0 except lag 0.3/0.5 untold (24, 93).
+
+Baseline gains vs MPC (cross-track max, turning): PP lookahead time 0.5 s 0.085 (nominal, default
+0.176) and 0.023 in combined (best lateral there; MPC 0.532). Stanley k 2 / 4: 0.0077 / 0.0054 nominal
+(MPC 0.0045; k 4 n.s.); k 4 unstable in combined (17 m, 192 references with resets). No gain closes
+the longitudinal gap (shared speed law). Default baseline gains were not optimal.
+
+Conclusions: with the actuator model right (speed lag told), the MPC is robust and best (lag RMS ~0.01
+m at every lag, jerk 0.34 vs 0.56). Hypothesis 3 supported more strongly than expected: unmodelled
+speed lag or delay hurts the MPC MORE than the geometric controllers (delay 0.05 s: resets 73 % vs 3 %
+/ 0.4 %; lateral still best up to 0.1 s; 0.15 s and combined: lateral oscillation, steering rate
+8-10x). Mechanism (traced in the sandbox, hard_brake, delay 0.05: MPC overran the planned stop by
+2.6 m vs 0.4 m): the MPC's speed command is relative to the MEASURED speed (u = v + tau a, from M1),
+so any unmodelled lag or delay divides the achieved acceleration (untold lag: ~Ts/tau); PP/Stanley
+command the plan's speed directly, so lag only delays them. Steering: the MPC assumes the commanded
+steering angle is already applied.

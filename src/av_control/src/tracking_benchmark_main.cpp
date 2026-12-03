@@ -24,7 +24,9 @@
 //   tracking_benchmark [--seeds N] [--threads T] [--csv f] [--steer-tau s] [--delay s]
 //                      [--speed-tau s] [--model-speed-tau s] [--dump scenario:seed:prefix]
 //                      [--scenarios a,b] [--controllers pure_pursuit,stanley,mpc]
-//                      [--scenarios a,b] [--controllers pure_pursuit,stanley,mpc]
+//                      [--label name] [--pp-lookahead-time s] [--pp-lookahead-min m] [--stanley-k k]
+// One plant condition per process: the MPC's CasADi calls are serialised inside a process (thread
+// safety), so the M3 sweep runs conditions as parallel PROCESSES (run_phase8_m3.sh).
 
 #include <algorithm>
 #include <atomic>
@@ -201,6 +203,9 @@ struct Options
   std::string dump;   // scenario:seed:prefix
   std::vector<std::string> scenarios;     // empty = all
   std::vector<std::string> controllers{"pure_pursuit", "stanley", "mpc"};
+  std::string label{"default"};           // condition name written to the CSV (M3 sweep)
+  PurePursuitConfig pp;                   // Phase 4 defaults unless overridden
+  double stanley_k{1.0};
 };
 
 std::vector<std::string> splitComma(const std::string & s)
@@ -223,12 +228,13 @@ std::unique_ptr<TrackingController> makeController(const std::string & name, con
   // geometric controllers read the speed profile Ts + tau ahead.
   const double preview = tau + 1.0 / 20.0;
   if (name == "pure_pursuit") {
-    PurePursuitConfig c;
+    PurePursuitConfig c = o.pp;
     c.speed_preview = preview;
     return std::make_unique<PurePursuitController>(lim, c);
   }
   if (name == "stanley") {
     StanleyConfig c;
+    c.k = o.stanley_k;
     c.speed_preview = preview;
     return std::make_unique<StanleyController>(lim, c);
   }
@@ -302,7 +308,7 @@ std::string runOne(const Reference & ref, const std::string & cname, const Optio
      << pct(ms, 0.5, false) << ',' << pct(ms, 0.95, false) << ',' << (ms.empty() ? 0.0 : *std::max_element(ms.begin(), ms.end()))
      << ',' << fb << ',' << L.failures << ',' << L.would_reset << ',' << L.max_start_deviation << ',';
   for (const auto & [st, n] : L.fallback_status) {os << st << ':' << n << ' ';}
-  os << '\n';
+  os << ',' << o.label << ',' << o.pp.lookahead_time << ',' << o.pp.lookahead_min << ',' << o.stanley_k << '\n';
   return os.str();
 }
 
@@ -336,10 +342,15 @@ int main(int argc, char ** argv)
     else if (a == "--dump" && i + 1 < argc) {o.dump = argv[++i];}
     else if (a == "--scenarios" && i + 1 < argc) {o.scenarios = splitComma(argv[++i]);}
     else if (a == "--controllers" && i + 1 < argc) {o.controllers = splitComma(argv[++i]);}
+    else if (a == "--label" && i + 1 < argc) {o.label = argv[++i];}
+    else if (a == "--pp-lookahead-time" && i + 1 < argc) {o.pp.lookahead_time = num();}
+    else if (a == "--pp-lookahead-min" && i + 1 < argc) {o.pp.lookahead_min = num();}
+    else if (a == "--stanley-k" && i + 1 < argc) {o.stanley_k = num();}
     else {
       std::fprintf(stderr, "usage: %s [--seeds N] [--threads T] [--csv f] [--steer-tau s] [--delay s] "
         "[--speed-tau s] [--model-speed-tau s] [--dump scenario:seed:prefix] "
-        "[--scenarios a,b] [--controllers pure_pursuit,stanley,mpc]\n", argv[0]);
+        "[--scenarios a,b] [--controllers pure_pursuit,stanley,mpc] [--label name] "
+        "[--pp-lookahead-time s] [--pp-lookahead-min m] [--stanley-k k]\n", argv[0]);
       return 2;
     }
   }
@@ -410,7 +421,8 @@ int main(int argc, char ** argv)
   csv << "source,scenario,seed,controller,plant_steer_tau,plant_delay,plant_speed_tau,model_speed_tau,duration,"
     "cte_rms,cte_max,cte_p95,heading_rms,lag_rms,lag_max,ahead_max,speed_err_rms,cmd_steer_rate_rms,cmd_steer_rate_max,"
     "steer_rate_rms,jerk_rms,jerk_max,ref_jerk_rms,lat_accel_max,solve_ms_median,solve_ms_p95,solve_ms_max,"
-    "fallbacks,failures,would_reset,max_start_deviation,fallback_status\n";
+    "fallbacks,failures,would_reset,max_start_deviation,fallback_status,"
+    "condition,pp_lookahead_time,pp_lookahead_min,stanley_k\n";
   for (const auto & r : rows) {csv << r;}
   std::fprintf(stderr, "wrote %s (%zu rows); %d references excluded\n", o.csv.c_str(), rows.size(), excluded);
   return 0;

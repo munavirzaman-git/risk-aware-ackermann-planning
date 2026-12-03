@@ -1,0 +1,7 @@
+generating 240 references (4 threads)...
+tracking: 240 runs (plant steer_tau 0.100 delay 0.100 speed_tau 0.300; model speed_tau 0.300)
+  60 / 240
+  120 / 240
+  180 / 240
+  240 / 240
+wrote docs/results/phase8_m3/pp_lmin2_combined.csv (240 rows); 0 references excluded

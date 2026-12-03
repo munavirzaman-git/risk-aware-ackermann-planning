@@ -58,7 +58,8 @@ target_link_libraries(tracking_benchmark ${PROJECT_NAME}_mpc av_local_planning::
   av_risk::av_risk Threads::Threads)
 set_target_properties(tracking_benchmark PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 install(TARGETS tracking_benchmark DESTINATION lib/${PROJECT_NAME})
-install(PROGRAMS scripts/analyze_tracking.py scripts/plot_tracking_case.py DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/analyze_tracking.py scripts/plot_tracking_case.py scripts/analyze_m3.py
+  scripts/run_phase8_m3.sh DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME} ${PROJECT_NAME}_mpc

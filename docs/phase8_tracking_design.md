@@ -211,3 +211,42 @@ Pursuit offset step 0.0007 → 0.0008 m (exact time grid).
 Solve time is measured as wall time inside a multi-threaded benchmark, so CPU contention inflates
 it (in the 2-core sandbox all fallbacks were Maximum_CpuTime_Exceeded with 43–194 ms wall time).
 Real-time claims come from a separate single-threaded run.
+
+## M3 — robustness to model mismatch, and baseline gain sensitivity
+
+Question (hypothesis 3): the MPC's advantage comes from its model. How much of it survives when the
+vehicle does not behave like the model, and are the baselines simply under-tuned?
+
+Same plan sequences as M2 (same 8 scenarios x 30 seeds, same pairing). Plant conditions:
+
+| condition | speed lag τ_v | told to controllers | steering lag | delay |
+|---|---|---|---|---|
+| nominal | 0 | – | 0 | 0 |
+| lagXXX_told | 0.15 / 0.3 / 0.5 s | yes (MPC actuator model; geometric speed preview) | 0 | 0 |
+| lagXXX_untold | 0.15 / 0.3 / 0.5 s | no (all assume 0) | 0 | 0 |
+| steer010 / steer020 | 0 | – | 0.1 / 0.2 s (modelled by nobody) | 0 |
+| delay005 / 010 / 015 | 0 | – | 0 | 0.05 / 0.10 / 0.15 s (modelled by nobody) |
+| combined | 0.3 s (told) | yes | 0.1 s | 0.1 s |
+
+"combined" is a plausible Gazebo-like vehicle; M4 measures the real one and says which row applies.
+
+Baseline gains (the fairness check: only the MPC was revised in M2), each in the nominal and the
+combined plant, against the MPC in the same plant: Pure Pursuit lookahead time 0.5 / 1.2 s (default
+0.8) and minimum 2 / 5 m (default 3); Stanley k = 0.5 / 2 / 4 (default 1).
+
+Metrics: cross-track max and steering-rate RMS on the scenarios where the vehicle turns (curve_speed,
+blocked_lane, slow_lead_free); lag RMS, jerk RMS and max-ahead-of-plan (median and worst case) on
+all. Paired Wilcoxon, Holm over every test of the sweep; references with would-be planner resets
+listed per condition and dropped with --exact-only.
+
+Execution: one condition per process (CasADi calls are serialised within a process), conditions in
+parallel processes: run_phase8_m3.sh, then analyze_m3.py. Solve times in this parallel run are wall
+times under load; real-time claims stay with the single-threaded M2 measurement.
+
+Reading the results: under mismatch, a would-be planner reset is itself an outcome (the controller
+left the envelope the planner assumes: 0.5 m / 0.1 rad), so the share of references with resets per
+controller is a primary robustness metric, not only a validity check. Metrics after a reset are not
+exact (the live planner would have replanned from the measurement); every table is reported with all
+references and with --exact-only. The MPC design is frozen as in M2 for this sweep; any change
+motivated by M3 (e.g. delay compensation) is a separate, labelled design step evaluated on the same
+sweep.
