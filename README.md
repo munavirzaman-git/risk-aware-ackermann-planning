@@ -21,8 +21,8 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 6 | Trajectory optimization (CasADi) | Done |
 | 7 | Risk-aware adaptive planning (research contribution) | Done |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | Done |
-| 9 | Full integration, validator, safe stop | Next |
-| 10 | Benchmarking, documentation | |
+| 9 | Full integration, validator, safe stop | Done |
+| 10 | Benchmarking, documentation | Next |
 
 ## Architecture (current)
 
@@ -43,9 +43,11 @@ Planning and control (Phases 3–9) attach above `/localization/odom` and below 
 | `av_core` | ROS-independent C++ library: kinematic bicycle model (RK4, actuator limits), footprint geometry (circle decomposition, separating-axis test), Ackermann geometry, SE(2) helpers, Gauss–Markov noise. Unit-tested with gtest. |
 | `av_interfaces` | Custom messages: time-parameterized trajectories, predicted obstacles with covariance, vehicle capability. |
 | `av_description` | URDF/Xacro of the vehicle, generated from the shared `vehicle_params.yaml`. |
-| `av_vehicle_interface` | `AckermannDriveStamped` → per-wheel steering angles and rear-wheel speeds, enforcing the same limits as the planning model; brakes to a stop on command timeout. |
+| `av_vehicle_interface` | `AckermannDriveStamped` → per-wheel steering angles and wheel speeds (all four wheels drive and brake, Phase 8), enforcing the same limits as the planning model; brakes to a stop on command timeout. |
 | `av_state_estimation` | Wheel/IMU odometry and ground-truth-plus-noise localization with separately configurable true noise and reported covariance. |
 | `av_simulation` | Gazebo world, ROS–Gazebo bridge, launch files, RViz2 config, validation scripts. |
+| `av_safety` | ROS-independent safety layer (no dependency on the stack): trajectory validator (freshness, consistency, dynamic limits, road, collision) and safe-stop generator. Unit-tested with gtest. |
+| `av_safety_monitor` | Validator node between planner and controller: forwards valid plans, latches a safe stop on the first veto. |
 
 ## Design conventions
 
@@ -213,6 +215,23 @@ could brake at only 4.9 of the planned 6 m/s^2 (rear-only braking); fixed (all-w
 MPC remains best laterally, but its timing advantage disappears: its position feedback reproduces the
 localization error (and a 10-20 ms stale pose, until compensated), while the geometric controllers' open-loop
 speed law is immune. Details: docs/phase8_tracking_design.md, docs/validation_log.md, docs/results/phase8_*.
+
+## Phase 9 — Independent trajectory validator and safe stop
+
+A validator sits between planner and controller and shares no code with the planner: its own footprint,
+separating-axis test and road projection. It checks every plan on arrival and the latest plan again at 20 Hz
+(freshness of plan, localization and perception; distance and heading of the car from the plan; speed,
+acceleration, curvature, lateral acceleration, jerk and position-vs-speed consistency; road bounds;
+collision with constant-velocity objects over 3 s). The first failure latches a safe stop: braking ramped
+at 30 m/s^3 to 6 m/s^2 along the last validated path. Offline, on the 240 recorded plan sequences: 0 false
+vetoes in 52,800 plans, and 11 kinds of corrupted plans all detected. In Gazebo: 0 false vetoes in clean
+runs (< 1 ms per check), and every injected fault (frozen planner, localization dropout and jump,
+perception dropout, corrupted plan, plan beyond the limits) was caught in 0.03-0.8 s and stopped at
+~6 m/s^2, ~5 % beyond the planned distance, without collision. The validator exposed two latent planner
+bugs (a malformed braking fallback and a stale restart after it), and the campaign exposed a controller
+gap: with localization dead it tracked a frozen pose and never stopped; fixed with a localization
+watchdog. A planner that stops braking is caught by the consistency check; the collision check is
+verified offline only. Details: docs/phase9_safety_design.md, docs/validation_log.md, docs/results/phase9_*.
 
 ## Building CasADi (needed from Phase 6)
 
