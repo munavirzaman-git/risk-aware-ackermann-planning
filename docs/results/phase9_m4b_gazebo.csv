@@ -1,0 +1,2 @@
+road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc,cmd_jerk_max,cmd_jerk_rms,truth_jerk_max,truth_jerk_rms,refined_frac,emergency_cycles,controller,track_cte_rms,track_cte_max,lag_rms,ahead_max
+hard_brake_1,stopped for 5 s,30.52,100.00,0.009,11.789,1.7626,8.0449,5.4710,1.515,0,0,27.646,4.494,10.678,1.2862,23.719,2.5362,0.000,0,mpc_F7,0.0900,0.3135,1.8176,1.1999

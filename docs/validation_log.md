@@ -748,3 +748,16 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
 - M3c: 0 vetoes and 0 planner failures during all 5 runs; tracking equal to M3. Validation 0.87-0.95 ms median, max 2.45 ms (road check now searches nearby road segments only; M2 replay output byte-for-byte identical). After the end of the road, cut_in_2 vetoed again (consistency, 1.06 m): the planner restarted from a stale pre-failure plan. Fixed: the next plan starts from the measured state.
 - M3d (cut_in_2 rerun): 0 vetoes during and after the run; fallback and measured-state restart logged as expected.
 - hard_brake_1: plans reach the validator 10 ms after their stamp (median), max 51-57 ms; all passed.
+
+## Phase 9 M4 — Gazebo fault campaign (2026-12-03, cclab)
+- fault_injector.py in the plan / localization / perception paths; run_phase9_faults.sh; MPC + validator; fault 15 s after the first plan.
+- No veto before any fault; no collisions in any run.
+- F1 frozen planner: freshness, 0.78 s; stop 20.7 m (planned 19.6) from 14.74 m/s, peak 6.04 m/s^2.
+- F2 localization dropout, as built: freshness 0.18 s, but the car NEVER stopped (controller tracked a frozen pose; MPC setpoint within 3 m/s of the frozen 14.6 m/s): 11.6 m/s to the end of the road.
+- F2 with controller watchdog odom_timeout 0.3 s: stop 19.7 m (19.2), peak 6.00. Watchdog now default in sim.launch.py.
+- F3 localization jump 1.5 m: consistency, 0.03 s; stop 20.5 m (19.3), peak 6.18.
+- F4 perception dropout: freshness, 0.48 s; stop 16.2 m (15.3), peak 6.06.
+- F5 corrupted plan point: limits, 0.08 s; stop 14.0 m (13.2), peak 6.07.
+- F6 plan to 18 m/s: limits, 0.08 s; stop 20.3 m (19.3), peak 6.08.
+- Safe stops: first full 6 m/s^2 stops executed in Gazebo; actual distance 0.5-1.1 m (~5%) beyond planned (~70 ms at the old speed).
+- F7 planner stops braking (hard_brake_1): first version invalid (car never reached speed). Versions 2 and 3 identical: consistency veto ~23 s in, when the planner itself began braking for the stopped lead; stop 12.96 m from 11.57 m/s, min gap 27.65 m. The collision check never fired in Gazebo; tested offline only (M2).

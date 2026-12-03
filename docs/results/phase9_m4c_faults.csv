@@ -1,0 +1,2 @@
+fault,fault_name,scenario,fault_after,options,injected,t_fault,vetoed,veto_before_fault,veto_check,veto_where,detection_latency,v_at_veto,stopped,time_to_stop,distance_to_stop,peak_decel,planned_stop_length,collision_samples,min_clearance,plans_in,plans_changed
+F7,ignores_obstacle,hard_brake_1,1,none,1,1.11,1,0,consistency,timer,22.340000000000003,11.566322209498534,1,2.129999999999999,12.9603351013747,6.051564874144943,12.2892,0,1.52,339,265

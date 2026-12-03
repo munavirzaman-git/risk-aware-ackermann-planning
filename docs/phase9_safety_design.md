@@ -168,3 +168,69 @@ offset and heading, so once planning succeeded again it restarted from where the
 failure said the car would be, while the car had been braking (≈ 1 m behind). Fix: after a fallback the
 next plan starts from the measured state (`prev_stamp_` cleared, path kept for further fallbacks). The
 validator's 1 m distance check covers the longitudinal gap the planner's own reset test does not.
+
+## M4 — Gazebo fault campaign
+
+`fault_injector.py` (av_simulation; a test harness, so it may use ground truth for its metrics) sits in
+three data paths when `sim.launch.py fault:=F1..F7` is given: planner → `/fault/trajectory` → validator,
+`/localization/odom_raw` → `/localization/odom` (planner, validator and controller all see the injected
+localization), and `/perception/predicted_objects_raw` → `/perception/predicted_objects`. Everything passes
+unchanged until `fault_after` s after the first plan; then, until the end of the run:
+
+| Fault | Injection | Scenario | Expected check |
+|---|---|---|---|
+| F1 frozen planner | plans no longer forwarded | curve_speed_3 | freshness (timer), ≈ 0.8 s |
+| F2 localization dropout | localization no longer forwarded | curve_speed_3 | freshness (timer), ≈ 0.2 s |
+| F3 localization jump | +1.5 m to the left, persistent | curve_speed_3 | consistency |
+| F4 perception dropout | perception no longer forwarded | slow_lead_free_1 | freshness, ≈ 0.5 s |
+| F5 corrupted plan | sample 1 s ahead displaced 2 m | blocked_lane_3 | limits (arrival) |
+| F6 limits | speed profile +2 m/s² to 18 m/s, positions consistent | curve_speed_3 | limits (arrival) |
+| F7 ignores obstacle | speed held at the plan's initial speed, positions consistent | hard_brake_1 (from 1 s) | collision |
+
+Recorded per run: veto check and latency (fault → `/safety/status`), true speed at the veto, time and
+distance to standstill, peak true deceleration, the planned stop length, collisions and minimum clearance
+(road_run_monitor, ground truth). F7 is the only fault whose danger depends on timing: the plan only
+becomes dangerous when the lead car brakes, so the outcome is whether a veto 3 s ahead plus the 6 m/s²
+safe stop avoids a car braking at 5.3 m/s².
+
+**Known gap tested by F2:** the tracking controller never checked the age of its pose. With localization
+dead it keeps tracking with a frozen pose and a frozen speed; the MPC's absolute speed setpoint is held
+within 3 m/s of the measured (frozen) speed, so the safe stop cannot be executed. F2 therefore runs twice:
+as built through Phase 8, and with a new controller parameter `odom_timeout` (0.3 s: stop at the brake
+limit, steering held).
+
+### M4 results (cclab, phase9_m4)
+
+| Fault | Check (where) | Latency | v at veto | Stop: time / distance (planned) | Peak decel | Outcome |
+|---|---|---|---|---|---|---|
+| F1 frozen planner | freshness (timer) | 0.78 s | 14.74 | 2.68 s / 20.7 m (19.6) | 6.04 | stopped |
+| F2 localization dropout, as built | freshness (timer) | 0.18 s | 14.61 | **never stopped**: 11.6 m/s to the end of the road (286 m) | 5.98 | **gap confirmed** |
+| F2 with `odom_timeout` 0.3 s | freshness (timer) | 0.18 s | 14.61 | 2.58 s / 19.7 m (19.2) | 6.00 | stopped |
+| F3 localization jump 1.5 m | consistency (timer) | 0.03 s | 14.57 | 2.67 s / 20.5 m (19.3) | 6.18 | stopped |
+| F4 perception dropout | freshness (arrival) | 0.48 s | 12.96 | 2.38 s / 16.2 m (15.3) | 6.06 | stopped |
+| F5 corrupted plan | limits (arrival) | 0.08 s | 11.99 | 2.22 s / 14.0 m (13.2) | 6.07 | stopped |
+| F6 plan to 18 m/s | limits (arrival) | 0.08 s | 14.58 | 2.68 s / 20.3 m (19.3) | 6.08 | stopped |
+| F7 (first version) | — | — | — | — | — | **invalid test**, see below |
+
+No veto before any fault; no collisions. Every safe stop reached ≈ 6.0 m/s² (the first executions of a
+full-authority stop in Gazebo) and travelled 0.5–1.1 m (≈ 5 %) further than planned: ≈ 70 ms of speed
+held after the veto (the controller picks the stop up at its next 50 ms tick, then the braking ramps).
+
+F2 as built: the controller tracked a frozen pose; the MPC's speed setpoint stays within 3 m/s of the
+measured (frozen) 14.6 m/s, so the car slowed to 11.6 m/s and drove on (it stayed on this road; on another
+it need not). With the watchdog the stop is as good as the others. `odom_timeout` is now 0.3 s by default
+in `sim.launch.py` (normal pose age ≤ 20 ms, Phase 8 M4d).
+
+F7 first version held each plan's INITIAL speed. Injected 1 s after the first plan, the car was still
+starting, so it crawled at ≤ 3.7 m/s and never approached the lead car (gap ≥ 27.6 m); the only veto,
+16 s later, was the consistency check (the planner and the controller followed different plans). It tested
+nothing about obstacles. Fixed: plans are kept at or above their initial speed (accelerating plans pass
+unchanged, braking is removed). Rerun as phase9_m4b.
+
+F7 second version (phase9_m4b) still never approached the lead (min gap 27.65 m, max speed 11.8 m/s; the
+veto came 22.5 s after injection, by the consistency check). Cause: the planner starts every plan from its
+OWN previous plan, which kept braking for the stopped lead, so each corrupted plan's initial speed was lower
+than the last and the car slowed anyway. A plan-level fault inherits the planner's internal state. Third
+version: plans are never slower than the highest initial speed since the fault.
+
+**Correction (after the third version):** the third F7 version gave the same result to the centimetre (min gap 27.65 m, veto 22.3 s after injection by the consistency check, stop 12.96 m from 11.57 m/s). Since the code was different but the result identical, the M4b explanation above ("the car slowed anyway") was wrong. What happens in both versions: the injected plans match the planner's own plans in their first samples until the planner ITSELF starts braking for the stopped lead now; from then on the car (holding speed) and the planner's internal state (braking) separate, and the consistency check vetoes at 1 m of separation, ~23 s into the run, while the lead is still ~40 m away. A planner that wants to brake but whose output does not is therefore caught by consistency, not collision, long before the collision check's 3 s window would reach the lead. The collision check is exercised offline (M2: 4321/4321 obstacle-on-path plans detected); testing it in Gazebo would need a fault the planner itself does not notice (e.g. the planner losing an object the validator still sees, which needs a separate object input to the validator).

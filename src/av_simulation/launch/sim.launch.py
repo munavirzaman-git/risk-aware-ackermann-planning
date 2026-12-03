@@ -26,7 +26,7 @@ from launch.actions import (AppendEnvironmentVariable, DeclareLaunchArgument, In
                             OpaqueFunction)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
@@ -212,6 +212,9 @@ def generate_launch_description():
                     + planner_files))
             controller = LaunchConfiguration('controller').perform(context)
             safety = LaunchConfiguration('safety').perform(context) == 'true'
+            fault = LaunchConfiguration('fault').perform(context)
+            if fault and not safety:
+                raise RuntimeError('fault:=... needs safety:=true')
             if safety:   # Phase 9: independent trajectory validator between planner and controller
                 if controller == 'pure_pursuit_node':
                     raise RuntimeError('safety:=true needs a Phase 8 controller (pure_pursuit | stanley | mpc)')
@@ -219,7 +222,15 @@ def generate_launch_description():
                     package='av_safety_monitor', executable='trajectory_validator_node', output='screen',
                     parameters=[vehicle_params, road_file, sim_time, {
                         'safety.require_perception': bool(road.get('traffic')),
+                        'safety.input_topic': '/fault/trajectory' if fault else '/local_planning/trajectory',
                         'safety.stats_file': LaunchConfiguration('safety_stats').perform(context)}]))
+            if fault:   # Phase 9 M4: the fault injector sits in the plan, localization and perception paths
+                actions.append(Node(
+                    package='av_simulation', executable='fault_injector.py', output='screen',
+                    parameters=[sim_time, {
+                        'fault': fault,
+                        'fault_after': float(LaunchConfiguration('fault_after').perform(context)),
+                        'stats_file': LaunchConfiguration('fault_stats').perform(context)}]))
             if controller == 'pure_pursuit_node':   # Phase 4 node (default; Phases 4-7)
                 actions.append(Node(
                     package='av_control', executable='pure_pursuit_node', output='screen',
@@ -234,10 +245,13 @@ def generate_launch_description():
                         'model_delay': float(LaunchConfiguration('model_delay').perform(context)),
                         'pose_age_compensation':
                             LaunchConfiguration('pose_age_compensation').perform(context) == 'true',
-                        'trajectory_topic': '/safety/trajectory' if safety else '/local_planning/trajectory'}]))
+                        'trajectory_topic': '/safety/trajectory' if safety else '/local_planning/trajectory',
+                        'odom_timeout': float(LaunchConfiguration('odom_timeout').perform(context))}]))
             if road.get('traffic'):
                 actions.append(Node(
                     package='av_perception_sim', executable='traffic_node', output='screen',
+                    remappings=[('/perception/predicted_objects', '/perception/predicted_objects_raw')]
+                    if fault else [],
                     parameters=[road_file, sim_time, {'gazebo_world': 'empty_test',
                                 'ca_when_braking': LaunchConfiguration('ca_when_braking').perform(context) == 'true'}]))
         elif scenario_file:
@@ -289,9 +303,12 @@ def generate_launch_description():
         parameters=[vehicle_params, se_params, sim_time],
     )
 
+    # Phase 9 M4: with fault:=..., localization goes through the fault injector
     localization = Node(
         package='av_state_estimation', executable='localization_noise_node', output='screen',
         parameters=[se_params, sim_time],
+        remappings=[('/localization/odom', PythonExpression(
+            ["'/localization/odom_raw' if '", LaunchConfiguration('fault'), "' else '/localization/odom'"]))],
     )
 
     gt_frame = Node(
@@ -335,6 +352,14 @@ def generate_launch_description():
                               description='Phase 8: delay compensation (identified: 0)'),
         DeclareLaunchArgument('safety', default_value='false',
                               description='Phase 9: trajectory validator between planner and controller'),
+        DeclareLaunchArgument('odom_timeout', default_value='0.3',
+                              description='Phase 9 M4: controller stops if the pose is older (0 = off); '
+                                          'normal pose age is <= 20 ms (Phase 8 M4d)'),
+        DeclareLaunchArgument('fault', default_value='',
+                              description='Phase 9 M4: inject fault F1..F7 (needs safety:=true)'),
+        DeclareLaunchArgument('fault_after', default_value='15.0',
+                              description='Phase 9 M4: seconds after the first plan'),
+        DeclareLaunchArgument('fault_stats', default_value='', description='Phase 9 M4: fault statistics file'),
         DeclareLaunchArgument('safety_stats', default_value='',
                               description='Phase 9 validator: statistics file'),
         DeclareLaunchArgument('refine', default_value='off',

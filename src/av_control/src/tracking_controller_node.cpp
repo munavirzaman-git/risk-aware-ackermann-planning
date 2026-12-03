@@ -62,6 +62,10 @@ public:
     pose_age_comp_ = declare_parameter("pose_age_compensation", false);
     // Phase 9: /safety/trajectory when the trajectory validator sits between planner and controller
     traj_topic_ = declare_parameter("trajectory_topic", std::string("/local_planning/trajectory"));
+    // Phase 9 M4: localization watchdog. > 0: if the pose is older than this, command a stop (the vehicle
+    // interface brakes at its limit) holding the last steering angle, instead of tracking with a frozen
+    // pose. 0 = off (Phases 8 and earlier).
+    odom_timeout_ = declare_parameter("odom_timeout", 0.0);
     // Same speed knowledge for every controller (as in the benchmark): the geometric controllers read the
     // speed profile Ts + tau ahead; the MPC uses the actuator model and commands its plan at Ts.
     const double preview = model_tau + 1.0 / rate;
@@ -148,6 +152,18 @@ private:
     const rclcpp::Time now = this->now();
     ackermann_msgs::msg::AckermannDriveStamped out;
     out.header.stamp = now;
+    if (odom_timeout_ > 0.0 &&
+      (now - rclcpp::Time(odom->header.stamp, RCL_ROS_TIME)).seconds() > odom_timeout_)
+    {
+      RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 2000,
+        "localization older than %.2f s: stopping, steering held", odom_timeout_);
+      out.drive.speed = 0.0f;
+      out.drive.steering_angle = static_cast<float>(last_steer_);
+      last_accel_ = 0.0;
+      ++odom_timeouts_;
+      cmd_pub_->publish(out);
+      return;
+    }
     bool follow = false;
     if (traj && traj->points.size() >= 2) {
       const rclcpp::Time stamp(traj->header.stamp, RCL_ROS_TIME);
@@ -231,7 +247,8 @@ private:
       << "solve_ms_p95: " << pct(0.95) << "\n"
       << "solve_ms_max: " << (ms.empty() ? 0.0 : ms.back()) << "\n"
       << "callback_ms_max: " << callback_ms_max_ << "\n"
-      << "callback_overruns: " << overruns_ << "\n";
+      << "callback_overruns: " << overruns_ << "\n"
+      << "odom_timeouts: " << odom_timeouts_ << "\n";
     std::vector<double> age(pose_age_ms_);
     std::sort(age.begin(), age.end());
     auto apct = [&](double q) {return age.empty() ? 0.0 : age[static_cast<std::size_t>(q * (age.size() - 1))];};
@@ -247,7 +264,8 @@ private:
   double period_ms_{50.0};
   std::string stats_file_, traj_topic_;
   double last_steer_{0.0}, last_accel_{0.0};
-  long commands_{0}, stops_{0}, fallbacks_{0}, overruns_{0};
+  long commands_{0}, stops_{0}, fallbacks_{0}, overruns_{0}, odom_timeouts_{0};
+  double odom_timeout_{0.0};
   double callback_ms_max_{0.0};
   std::vector<double> solve_ms_, pose_age_ms_;
   bool pose_age_comp_{false};
