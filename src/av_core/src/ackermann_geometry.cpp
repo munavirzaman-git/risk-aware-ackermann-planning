@@ -46,4 +46,19 @@ WheelSpeedPair rearWheelSpeeds(
     speed * (1.0 + half * kappa) / wheel_radius};
 }
 
+WheelSpeedPair frontWheelSpeeds(
+  double speed, double steer, double wheelbase, double track, double wheel_radius)
+{
+  checkGeometry(steer, wheelbase, track);
+  if (!(wheel_radius > 0.0)) {
+    throw std::invalid_argument("ackermann: wheel_radius must be > 0");
+  }
+  const double kappa = std::tan(steer) / wheelbase;
+  const double half = 0.5 * track;
+  const double lk = wheelbase * kappa;
+  return WheelSpeedPair{
+    speed * std::sqrt(lk * lk + (1.0 - half * kappa) * (1.0 - half * kappa)) / wheel_radius,
+    speed * std::sqrt(lk * lk + (1.0 + half * kappa) * (1.0 + half * kappa)) / wheel_radius};
+}
+
 }  // namespace av_core

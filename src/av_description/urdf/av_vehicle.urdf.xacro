@@ -143,11 +143,13 @@
       <limit lower="${-1.5 * max_steer}" upper="${1.5 * max_steer}" effort="5000" velocity="3.0"/>
     </joint>
     <xacro:wheel_link name="wheel_f${side}_link" mesh="wheel_f${side}"/>
+    <!-- speed-controlled like the rear wheels (Phase 8 M4a): the vehicle brakes on all four wheels -->
     <joint name="wheel_f${side}_joint" type="continuous">
       <parent link="knuckle_f${side}_link"/>
       <child link="wheel_f${side}_link"/>
       <origin xyz="0 0 0"/>
       <axis xyz="0 1 0"/>
+      <limit effort="2500" velocity="200"/>
     </joint>
   </xacro:macro>
 
@@ -233,19 +235,25 @@
     </plugin>
   </xacro:macro>
 
-  <xacro:macro name="wheel_controller" params="side">
+  <!-- Wheel speed controllers on ALL FOUR wheels. Phase 8 M4a measured that with rear-only control
+       the vehicle could brake at only ~4.9 m/s^2 (rear wheels sliding; mu 1, 50/50 load) instead of
+       vehicle.max_decel = 6.0. The front wheels get their exact Ackermann rolling speeds
+       (av_core::frontWheelSpeeds), so they brake and drive without scrubbing. -->
+  <xacro:macro name="wheel_controller" params="axle side">
     <plugin filename="gz-sim-joint-controller-system"
             name="gz::sim::systems::JointController">
-      <joint_name>wheel_r${side}_joint</joint_name>
-      <topic>/vehicle/wheel_r${side}_cmd</topic>
+      <joint_name>wheel_${axle}${side}_joint</joint_name>
+      <topic>/vehicle/wheel_${axle}${side}_cmd</topic>
     </plugin>
   </xacro:macro>
 
   <gazebo>
     <xacro:steer_controller side="l"/>
     <xacro:steer_controller side="r"/>
-    <xacro:wheel_controller side="l"/>
-    <xacro:wheel_controller side="r"/>
+    <xacro:wheel_controller axle="r" side="l"/>
+    <xacro:wheel_controller axle="r" side="r"/>
+    <xacro:wheel_controller axle="f" side="l"/>
+    <xacro:wheel_controller axle="f" side="r"/>
 
     <plugin filename="gz-sim-joint-state-publisher-system"
             name="gz::sim::systems::JointStatePublisher">

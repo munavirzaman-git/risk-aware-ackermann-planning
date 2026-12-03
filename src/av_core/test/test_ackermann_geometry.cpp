@@ -63,6 +63,26 @@ TEST(Ackermann, OpenDifferentialSpeeds)
   EXPECT_NEAR(rev.right, -w.right, 1e-12);
 }
 
+// Front wheels: distance to the ICR / rear-axle radius; straight = v / r; each front wheel is faster
+// than the rear wheel on its side; the pair's mean is close to the front-axle-centre speed v / cos(d).
+TEST(Ackermann, FrontWheelSpeedsFollowTheIcr)
+{
+  const double v = 4.0;
+  const auto s0 = av_core::frontWheelSpeeds(v, 0.0, L, W, R_WHEEL);
+  EXPECT_NEAR(s0.left, v / R_WHEEL, 1e-12);
+  EXPECT_NEAR(s0.right, v / R_WHEEL, 1e-12);
+  for (double d : {0.05, 0.3, -0.3}) {
+    const auto f = av_core::frontWheelSpeeds(v, d, L, W, R_WHEEL);
+    const auto r = av_core::rearWheelSpeeds(v, d, L, W, R_WHEEL);
+    const double R = L / std::tan(d);
+    EXPECT_NEAR(f.left, v * std::hypot(L, R - 0.5 * W) / std::abs(R) / R_WHEEL, 1e-9) << "d=" << d;
+    EXPECT_NEAR(f.right, v * std::hypot(L, R + 0.5 * W) / std::abs(R) / R_WHEEL, 1e-9) << "d=" << d;
+    EXPECT_GT(f.left, r.left);
+    EXPECT_GT(f.right, r.right);
+    EXPECT_NEAR(0.5 * (f.left + f.right), v / std::cos(d) / R_WHEEL, 0.01 * v / R_WHEEL) << "d=" << d;
+  }
+}
+
 TEST(Ackermann, RejectsInvalid)
 {
   EXPECT_THROW(av_core::ackermannSteerAngles(0.1, 0.0, W), std::invalid_argument);

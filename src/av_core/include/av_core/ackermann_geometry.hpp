@@ -28,4 +28,12 @@ struct WheelSpeedPair
 WheelSpeedPair rearWheelSpeeds(
   double speed, double steer, double wheelbase, double track, double wheel_radius);
 
+// Rolling speeds of the steered FRONT wheels for rear-axle-centre speed v (no slip): each wheel moves on
+// a circle about the ICR (0, 1/k), so
+//   w_left  = v sqrt((L k)^2 + (1 - (W/2) k)^2) / r,   w_right = v sqrt((L k)^2 + (1 + (W/2) k)^2) / r
+// (= v / r when driving straight). Used to drive and brake the front wheels too (Phase 8 M4a: with
+// rear-only braking the simulated vehicle was traction-limited to ~4.9 m/s^2).
+WheelSpeedPair frontWheelSpeeds(
+  double speed, double steer, double wheelbase, double track, double wheel_radius);
+
 }  // namespace av_core

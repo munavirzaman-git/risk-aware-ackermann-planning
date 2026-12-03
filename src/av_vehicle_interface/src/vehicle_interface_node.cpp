@@ -47,6 +47,8 @@ public:
     steer_fr_pub_ = create_publisher<std_msgs::msg::Float64>("/vehicle/steer_fr_cmd", 10);
     wheel_rl_pub_ = create_publisher<std_msgs::msg::Float64>("/vehicle/wheel_rl_cmd", 10);
     wheel_rr_pub_ = create_publisher<std_msgs::msg::Float64>("/vehicle/wheel_rr_cmd", 10);
+    wheel_fl_pub_ = create_publisher<std_msgs::msg::Float64>("/vehicle/wheel_fl_cmd", 10);
+    wheel_fr_pub_ = create_publisher<std_msgs::msg::Float64>("/vehicle/wheel_fr_cmd", 10);
 
     // Node clock: follows /clock when use_sim_time is true.
     timer_ = rclcpp::create_timer(
@@ -118,6 +120,11 @@ private:
     publish(steer_fr_pub_, angles.right);
     publish(wheel_rl_pub_, speeds.left);
     publish(wheel_rr_pub_, speeds.right);
+    // front wheels too: the vehicle drives and brakes on all four wheels (Phase 8 M4a)
+    const auto front = av_core::frontWheelSpeeds(
+      shaper_->speed(), steer, params_.wheelbase, params_.track_width, wheel_radius_);
+    publish(wheel_fl_pub_, front.left);
+    publish(wheel_fr_pub_, front.right);
   }
 
   static void publish(const rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr & pub, double v)
@@ -137,6 +144,7 @@ private:
   rclcpp::Subscription<ackermann_msgs::msg::AckermannDriveStamped>::SharedPtr cmd_sub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr steer_fl_pub_, steer_fr_pub_;
   rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr wheel_rl_pub_, wheel_rr_pub_;
+  rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr wheel_fl_pub_, wheel_fr_pub_;
   rclcpp::TimerBase::SharedPtr timer_;
 };
 

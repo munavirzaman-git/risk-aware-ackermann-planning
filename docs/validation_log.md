@@ -655,3 +655,18 @@ axle load: traction limit ~ mu g / 2 = 4.9 m/s^2, consistent with the measuremen
 Consequence: the stack (vehicle_params max_decel 6.0) plans braking the Gazebo vehicle cannot execute,
 including the Phase 7 planned emergency stop (full max_decel): from 15 m/s, 18.8 m planned vs ~23 m
 executed. The Phase 7 Gazebo runs (M4) were made with this vehicle. Raw: docs/results/phase8_m4_actuator_id_run{1,2}.*
+
+## Phase 8 M4a (fix) — vehicle drives and brakes on all four wheels (cclab, 2026-12-03)
+
+Change: the front wheels are speed-controlled like the rear (JointController on wheel_f{l,r}_joint, bridge
+topics /vehicle/wheel_f{l,r}_cmd), at their exact Ackermann rolling speeds (av_core::frontWheelSpeeds:
+v sqrt((L k)^2 + (1 -/+ (W/2) k)^2) / r, unit-tested; = v / r straight) so they brake and drive without
+scrubbing. Re-identification, two runs, identical:
+- braking 6.00 m/s^2 from 8 and from 5 m/s (commanded 6.0; before 4.83-5.10), rear slip -0.5 to -1.1 %
+  (before -9 to -23 %);
+- speed: delay 0, lag 0, rms 0.009-0.010 m/s (noise level);
+- steering unchanged: joint and yaw-rate delay 0, lag <= 0.01 s; yaw gain 0.996-1.013;
+- Phase 2 gate 1 (circle, steer 0.3 rad, 3 m/s): R 9.270 vs 9.262 m (+0.09 %), PASS.
+The Gazebo vehicle now matches the planning / control model: the M3 "nominal" plant. Open item: the
+Phase 7 Gazebo runs (M4) used the rear-braked vehicle (max ~4.9 m/s^2) and should be repeated.
+Raw: docs/results/phase8_m4_actuator_id_4wd_run{1,2}.*
