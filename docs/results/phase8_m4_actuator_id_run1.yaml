@@ -1,0 +1,10 @@
+# Phase 8 M4a: identified actuator dynamics (actuator_id_test.py)
+speed_delay: 0.000
+speed_tau: 0.080
+steer_joint_delay: 0.000
+steer_joint_tau: 0.000
+steer_yaw_delay: 0.000
+steer_yaw_tau: 0.010
+decel_from_8: 4.829
+decel_from_5: 4.904
+yaw_gain: 1.012

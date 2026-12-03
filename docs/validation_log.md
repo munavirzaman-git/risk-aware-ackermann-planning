@@ -637,3 +637,21 @@ Costs: with delay told, MPC v2 worst-case ahead-of-plan 0.22-0.66 m vs Stanley 0
 cm); where lag is untold, v2's jerk is higher than v1/PP/ST because it actually follows the plan's speed
 changes (the others stay 0.6-8 m off schedule). Delay compensation also raised PP/ST jerk at 0.15 s
 (0.94 vs 0.35): their speed preview reads further into the plan.
+
+## Phase 8 M4a — Gazebo actuator identification (cclab, 2026-12-03)
+
+actuator_id_test.py (av_simulation): scripted commands at 20 Hz on /control/ackermann_cmd (speed steps
+0-3-8-3 m/s; steering steps 0/+0.15/-0.15/0 rad at 5 m/s); ground-truth speed and yaw rate, steering
+joint; grid fit of delay + first-order lag after the CommandShaper's known rate limit / slew (fitting
+self-test recovers known values exactly). Two runs, same results:
+- steering: joint delay 0, lag <= 0.01 s; yaw-rate based delay 0, lag <= 0.02 s; steady-state yaw gain
+  1.00-1.03 (kinematic; no understeer at 1.3 m/s^2). Gazebo steering = the rate-limited kinematic model.
+- speed: steady holds exact (std 0); acceleration follows the 2.5 m/s^2 setpoint exactly; NO lag or
+  delay. But braking is capped: measured 4.83-5.10 m/s^2 against the commanded 6.0, with the rear
+  wheels sliding (slip -9 to -23 %, wheel 5.5 vs vehicle 6.0 m/s). The fitted "speed lag" 0.075-0.08 s
+  only absorbs this cap.
+Cause: the simulated vehicle brakes on the rear wheels only (front wheels free-spinning), mu 1.0, 50/50
+axle load: traction limit ~ mu g / 2 = 4.9 m/s^2, consistent with the measurement.
+Consequence: the stack (vehicle_params max_decel 6.0) plans braking the Gazebo vehicle cannot execute,
+including the Phase 7 planned emergency stop (full max_decel): from 15 m/s, 18.8 m planned vs ~23 m
+executed. The Phase 7 Gazebo runs (M4) were made with this vehicle. Raw: docs/results/phase8_m4_actuator_id_run{1,2}.*
