@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <mutex>
 
 namespace av_control
 {
@@ -13,6 +14,12 @@ namespace cs = casadi;
 namespace
 {
 constexpr double kInf = std::numeric_limits<double>::infinity();
+
+std::mutex & casadiSymbolicMutex()   // guards ALL CasADi use (see compute())
+{
+  static std::mutex m;
+  return m;
+}
 
 cs::SX bicycle(const cs::SX & X, const cs::SX & U, double L)
 {
@@ -39,11 +46,13 @@ MpcController::MpcController(const ControlLimits & lim, const MpcConfig & cfg,
   const PurePursuitConfig & fallback_cfg)
 : lim_(lim), cfg_(cfg), fallback_(lim, fallback_cfg)
 {
+  std::lock_guard<std::mutex> lock(casadiSymbolicMutex());
   const int N = cfg_.N, nx = nx_, nu = nu_;
   const double L = lim_.wheelbase;
   const int nw = N * (nx + nu) + nx + N;   // X_0 U_0 ... X_{N-1} U_{N-1} X_N | slacks s_1..s_N
   const cs::SX w = cs::SX::sym("w", nw);
-  const cs::SX p = cs::SX::sym("p", nx + 4 * (N + 1));   // x0 | (x_r, y_r, yaw_r, v_r) per k
+  const int np = 6;   // per step: x_r, y_r, yaw_r, v_r, a_r, delta_r
+  const cs::SX p = cs::SX::sym("p", nx + np * (N + 1));   // x0 | reference per k
   auto Xk = [&](int k) {return w(cs::Slice(k * (nx + nu), k * (nx + nu) + nx));};
   auto Uk = [&](int k) {return w(cs::Slice(k * (nx + nu) + nx, k * (nx + nu) + nx + nu));};
   auto Sk = [&](int k) {return w(N * (nx + nu) + nx + (k - 1));};   // k = 1..N
@@ -53,8 +62,8 @@ MpcController::MpcController(const ControlLimits & lim, const MpcConfig & cfg,
   g.push_back(Xk(0) - p(cs::Slice(0, nx)));
   for (int k = 0; k <= N; ++k) {
     const cs::SX X = Xk(k);
-    const int r = nx + 4 * k;
-    const cs::SX xr = p(r), yr = p(r + 1), yawr = p(r + 2), vr = p(r + 3);
+    const int r = nx + np * k;
+    const cs::SX xr = p(r), yr = p(r + 1), yawr = p(r + 2), vr = p(r + 3), ar = p(r + 4), dr = p(r + 5);
     const cs::SX dx = X(0) - xr, dy = X(1) - yr;
     const cs::SX e_lat = -sin(yawr) * dx + cos(yawr) * dy;
     const cs::SX e_lon = cos(yawr) * dx + sin(yawr) * dy;
@@ -62,6 +71,8 @@ MpcController::MpcController(const ControlLimits & lim, const MpcConfig & cfg,
     if (k > 0) {   // X_0 is fixed: its errors are constants
       J += wt * (cfg_.w_lat * e_lat * e_lat + cfg_.w_lon * e_lon * e_lon +
         cfg_.w_yaw * (X(2) - yawr) * (X(2) - yawr) + cfg_.w_v * (X(3) - vr) * (X(3) - vr));
+      // feed-forward: follow the plan's own acceleration and steering (the planner chose them)
+      J += cfg_.w_accel_ff * (X(5) - ar) * (X(5) - ar) + cfg_.w_steer_ff * (X(4) - dr) * (X(4) - dr);
       const cs::SX ay = X(3) * X(3) * tan(X(4)) / L;
       g.push_back(ay - Sk(k));
       g.push_back(-ay - Sk(k));
@@ -116,6 +127,12 @@ MpcController::MpcController(const ControlLimits & lim, const MpcConfig & cfg,
       for (int j = 0; j < nx; ++j) {lbg_.push_back(0.0); ubg_.push_back(0.0);}
     }
   }
+}
+
+MpcController::~MpcController()
+{
+  std::lock_guard<std::mutex> lock(casadiSymbolicMutex());
+  solver_ = casadi::Function();   // release the expression graph under the lock
 }
 
 void MpcController::reset()
@@ -199,18 +216,33 @@ std::optional<TrackingCommand> MpcController::compute(
     refk[k] = sampleReference(ref, tau + k * cfg_.dt);
     refk[k].yaw = prev_yaw + wrapAngle(refk[k].yaw - prev_yaw);
     prev_yaw = refk[k].yaw;
-    pv.insert(pv.end(), {refk[k].x, refk[k].y, refk[k].yaw, refk[k].v});
+    pv.insert(pv.end(), {refk[k].x, refk[k].y, refk[k].yaw, refk[k].v,
+      std::clamp(refk[k].a, -lim_.max_decel, lim_.max_accel),
+      std::clamp(std::atan(lim_.wheelbase * refk[k].kappa), -lim_.max_steer, lim_.max_steer)});
   }
   const std::vector<double> w0 = warmGuess(x0, refk, s.stamp);
 
-  const auto t0 = std::chrono::steady_clock::now();
-  cs::DMDict arg = {{"x0", w0}, {"p", pv}, {"lbx", lbx_}, {"ubx", ubx_}, {"lbg", lbg_}, {"ubg", ubg_}};
-  cs::DMDict res = solver_(arg);
-  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  // ALL CasADi objects of a solve (argument and result matrices, stats) are created, used and destroyed
+  // inside one global lock. CasADi shares sparsity patterns between matrices of the same shape with
+  // non-atomic reference counts, so even building a DM argument in parallel threads corrupts them:
+  // on cclab, building the arguments outside the lock segfaulted in Sparsity::nnz() under the solve
+  // call (gdb, 16 threads). Solve time is measured inside the lock, so waiting is never counted.
+  std::vector<double> wopt;
+  double ms = 0.0;
+  std::string status;
+  int iters = 0;
+  {
+    std::lock_guard<std::mutex> lock(casadiSymbolicMutex());
+    cs::DMDict arg = {{"x0", w0}, {"p", pv}, {"lbx", lbx_}, {"ubx", ubx_}, {"lbg", lbg_}, {"ubg", ubg_}};
+    const auto t0 = std::chrono::steady_clock::now();
+    cs::DMDict res = solver_(arg);
+    ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    const cs::Dict st = solver_.stats();
+    status = st.at("return_status").get_str();
+    iters = st.count("iter_count") ? static_cast<int>(st.at("iter_count")) : 0;
+    wopt = std::vector<double>(res.at("x"));
+  }   // arg, res, st destroyed here, before the lock is released (reverse declaration order)
   ++solves_;
-  const cs::Dict st = solver_.stats();
-  const std::string status = st.at("return_status").get_str();
-  const int iters = st.count("iter_count") ? static_cast<int>(st.at("iter_count")) : 0;
   const bool ok = status == "Solve_Succeeded" || status == "Solved_To_Acceptable_Level";
 
   if (!ok) {
@@ -229,7 +261,6 @@ std::optional<TrackingCommand> MpcController::compute(
     return c;
   }
 
-  const std::vector<double> wopt = std::vector<double>(res.at("x"));
   prev_w_ = wopt;
   prev_stamp_ = s.stamp;
   have_prev_ = true;

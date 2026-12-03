@@ -56,7 +56,7 @@ struct ControlLimits
   double max_steer_rate{0.6};   // [rad/s]
   double max_accel{2.5};        // [m/s^2]
   double max_decel{6.0};        // [m/s^2], positive
-  double max_jerk{5.0};         // [m/s^3]
+  double max_jerk{30.0};        // [m/s^3] >= the planner's emergency-stop jerk (Phase 7: 30)
   double max_speed{15.0};       // [m/s]
   double max_lat_accel{4.0};    // [m/s^2], configured (mu * g), not estimated
 };
@@ -86,11 +86,19 @@ struct PathProjection
   double cross_track{0.0}; // signed, left positive
 };
 
-// Closest point on the polyline through (xs, ys). Tangents are central differences at the
-// vertices, interpolated along the segment (second-order accurate, unlike the chord direction).
+// Closest point on the polyline through (xs, ys); repeated points (< 1 mm apart) are dropped first.
+// Tangent: if `yaws` is given (the path's own heading at each point, e.g. from the planner), it is
+// interpolated along the segment: exact data, no differentiation. Otherwise it is estimated from the
+// points: central differences inside, second-order one-sided differences at the two ends. (A one-sided
+// chord direction at the first point is wrong by half the segment's turn; with replanning every
+// 0.1 s the vehicle is always at the first point, and Stanley settled 0.13 m off a curve: found in M2.)
+// cross_track is the offset across that tangent, so a vehicle stopped short of the path's end has zero
+// cross-track error, not the remaining distance.
 std::optional<PathProjection> projectOnPolyline(
-  const std::vector<double> & xs, const std::vector<double> & ys, double px, double py);
+  const std::vector<double> & xs, const std::vector<double> & ys, double px, double py,
+  const std::vector<double> * yaws = nullptr);
 
+// Uses the reference's own yaw for the tangent.
 std::optional<PathProjection> projectOnReference(const std::vector<RefPoint> & ref, double px, double py);
 
 // Wrap to (-pi, pi].

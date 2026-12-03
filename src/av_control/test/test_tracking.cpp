@@ -72,18 +72,27 @@ ControlLimits limits()
   return l;
 }
 
+// Tests use a plant WITH a 0.3 s speed lag (and tell the MPC), to exercise the actuator model.
 PlantConfig plantCfg()
 {
   PlantConfig p;
   p.wheelbase = kL;
+  p.speed_tau = 0.3;
   return p;
+}
+
+MpcConfig mpcCfg()
+{
+  MpcConfig c;
+  c.speed_tau = 0.3;
+  return c;
 }
 
 std::unique_ptr<TrackingController> make(int which)
 {
   if (which == 0) {return std::make_unique<PurePursuitController>(limits());}
   if (which == 1) {return std::make_unique<StanleyController>(limits());}
-  return std::make_unique<MpcController>(limits());
+  return std::make_unique<MpcController>(limits(), mpcCfg());
 }
 
 double maxAbsFrom(const std::vector<double> & t, const std::vector<double> & v, double t0)
@@ -106,6 +115,75 @@ TEST(Tracking, ProjectionTangentIsSecondOrderOnCircle)
   ASSERT_TRUE(p);
   EXPECT_NEAR(p->yaw, a, 1e-4);
   EXPECT_NEAR(p->cross_track, 0.0, 2e-3);   // chord sagitta 25 (1 - cos 0.01) = 1.25 mm
+  std::vector<double> xs, ys;   // geometry only (no yaw data)
+  for (const auto & r : ref) {xs.push_back(r.x); ys.push_back(r.y);}
+  EXPECT_NEAR(projectOnPolyline(xs, ys, 25.0 * std::sin(a), 25.0 * (1.0 - std::cos(a)))->yaw, a, 1e-4);
+}
+
+// Stanley exactly at the START of a new plan in a curve (as after every replan): no heading bias.
+TEST(Stanley, ExactAtTheStartOfAPlanInACurve)
+{
+  const double R = 50.0, v = 14.0;
+  std::vector<RefPoint> ref;   // plan starting at the vehicle
+  for (int i = 0; i <= 60; ++i) {
+    const double t = 0.1 * i, a = v * t / R;
+    ref.push_back(RefPoint{t, R * std::sin(a), R * (1.0 - std::cos(a)), a, v, 0.0, 1.0 / R});
+  }
+  StanleyController st(limits());
+  TrackState s;
+  s.v = v;
+  const auto c = st.compute(s, 0.0, ref);
+  ASSERT_TRUE(c);
+  EXPECT_NEAR(c->steer, std::atan(kL / R), 1e-6);
+}
+
+// A stopped trajectory repeats its last point. A vehicle 0.25 m short of the stop point is on the
+// path: zero cross-track error, tangent along the path (found in M2: the remaining distance was
+// reported as cross-track error, and Stanley steered at standstill).
+TEST(Tracking, StoppedReferenceHasNoCrossTrackShortOfTheEnd)
+{
+  std::vector<RefPoint> ref;
+  for (int i = 0; i <= 30; ++i) {
+    const double t = 0.1 * i, x = std::min(10.0, 5.0 * t);
+    ref.push_back(RefPoint{t, x, 0.0, 0.0, x < 10.0 ? 5.0 : 0.0, 0.0, 0.0});
+  }
+  const auto p = projectOnReference(ref, 9.75, 0.0);
+  ASSERT_TRUE(p);
+  EXPECT_NEAR(p->cross_track, 0.0, 1e-12);
+  EXPECT_NEAR(p->yaw, 0.0, 1e-12);
+  const auto q = projectOnReference(ref, 10.3, 0.2);   // past the end, offset to the left
+  EXPECT_NEAR(q->cross_track, 0.2, 1e-12);
+  StanleyController st(limits());
+  TrackState s;
+  s.x = 9.75 - kL;   // front axle short of the (front-axle) stop point
+  const auto c = st.compute(s, 3.0, ref);
+  ASSERT_TRUE(c);
+  EXPECT_NEAR(c->steer, 0.0, 1e-12);
+  // A plan that is entirely a standstill (every point identical) is still a valid reference.
+  const std::vector<RefPoint> stopped(30, RefPoint{0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+  const auto z = st.compute(s, 0.0, stopped);
+  ASSERT_TRUE(z);
+  EXPECT_NEAR(z->steer, 0.0, 1e-12);
+  EXPECT_NEAR(z->speed, 0.0, 1e-12);
+}
+
+// At the FIRST point of a path (where a replanning vehicle always is) the estimated tangent must be
+// second-order accurate too, not the chord direction.
+TEST(Tracking, TangentAtPathStartIsSecondOrder)
+{
+  const double R = 50.0, ds = 1.4;   // 14 m/s at 0.1 s sampling
+  std::vector<double> xs, ys;
+  for (int i = 0; i < 20; ++i) {
+    const double a = i * ds / R;
+    xs.push_back(R * std::sin(a));
+    ys.push_back(R * (1.0 - std::cos(a)));
+  }
+  const auto p0 = projectOnPolyline(xs, ys, 0.0, 0.0);
+  ASSERT_TRUE(p0);
+  EXPECT_NEAR(p0->yaw, 0.0, 2e-4);   // chord direction would be off by ds / (2 R) = 0.014 rad
+  const double ae = 19 * ds / R;
+  const auto pn = projectOnPolyline(xs, ys, R * std::sin(ae), R * (1.0 - std::cos(ae)));
+  EXPECT_NEAR(pn->yaw, ae, 2e-4);
 }
 
 TEST(Tracking, SampleReferenceInterpolatesAndHolds)
@@ -297,7 +375,7 @@ INSTANTIATE_TEST_SUITE_P(Controllers, ClosedLoop, ::testing::Values(0, 1, 2),
 // Speed changes: the MPC's planned acceleration stays within limits and it stays on schedule.
 TEST(MpcClosedLoop, SpeedProfileRespectsAccelerationAndJerkLimits)
 {
-  MpcController mpc(limits());
+  MpcController mpc(limits(), mpcCfg());
   const auto ref = speedProfile(5.0, accelUpDown, 15.0);
   PlantState init;
   init.v = 5.0;
@@ -327,4 +405,83 @@ TEST(MpcClosedLoop, SpeedProfileRespectsAccelerationAndJerkLimits)
   // error peaks at the steps. Position against time (lag) is what the planner's collision checks assume.
   EXPECT_LT(max_speed_err, 0.8);
   EXPECT_LT(max_lag, 0.4);
+}
+
+// ---- Pure Pursuit at the end of a path ---------------------------------------------------------
+
+// A stopping plan ends a few cm ahead. Pure Pursuit must aim along the path's extension, not at its
+// last point: with 0.006 m lateral offset and 7 deg heading error at standstill, the old code
+// commanded full lock (found in M2, both_blocked). Now: the angle to a point a full lookahead ahead.
+TEST(PurePursuitEnd, StoppedPlanDoesNotSaturateTheSteering)
+{
+  std::vector<RefPoint> ref;
+  for (int i = 0; i <= 30; ++i) {   // plan creeping to a stop at x = 10.05 on y = 0, heading 0
+    ref.push_back(RefPoint{0.1 * i, 10.0 + 0.05 * std::min(1.0, 0.1 * i), 0.0, 0.0, 0.0, 0.0, 0.0});
+  }
+  PurePursuitController pp(limits());
+  TrackState s;
+  s.x = 10.0;
+  s.y = 0.006;
+  s.yaw = 7.0 * M_PI / 180.0;
+  const auto c = pp.compute(s, 0.0, ref);
+  ASSERT_TRUE(c);
+  EXPECT_LT(std::abs(c->steer), 0.3);
+  EXPECT_LT(c->steer, 0.0);   // still steers back towards the path direction
+  // Aligned with the path at its end: straight.
+  s.y = 0.0;
+  s.yaw = 0.0;
+  EXPECT_NEAR(pp.compute(s, 0.0, ref)->steer, 0.0, 1e-9);
+  // A plan that is a single repeated point: aim straight ahead.
+  const std::vector<RefPoint> stopped(10, RefPoint{0.0, 10.0, 0.0, 0.0, 0.0, 0.0, 0.0});
+  s.yaw = 0.3;
+  EXPECT_NEAR(pp.compute(s, 0.0, stopped)->steer, 0.0, 1e-9);
+}
+
+// ---- tracking simulator ------------------------------------------------------------------------
+
+// The speed setpoint is slewed at the vehicle interface's limits (CommandShaper): from 10 m/s, a 0 m/s
+// command brakes at max_decel = 6 m/s^2 all the way (no exponential tail without a lag).
+TEST(TrackingSim, SpeedSetpointSlewsAtTheDecelerationLimit)
+{
+  PlantConfig pc;
+  PlantState init;
+  init.v = 10.0;
+  Plant plant(pc, init);
+  plant.step(0.0, 0.0, 1.0);
+  EXPECT_NEAR(plant.state().v, 4.0, 1e-9);
+  EXPECT_NEAR(plant.state().accel, -6.0, 1e-9);   // mean over the step
+  plant.step(0.0, 0.0, 1.0);
+  EXPECT_NEAR(plant.state().v, 0.0, 1e-12);
+  EXPECT_NEAR(plant.state().accel, -4.0, 1e-9);   // stopped after 0.667 s of this step
+}
+
+// Replay: the controller always gets the latest plan; a new plan the vehicle is far from is counted
+// as a planner reset (the replay is then not exact).
+TEST(TrackingSim, PlanSequenceSwitchesPlansAndCountsResets)
+{
+  PlanSequence seq;
+  seq.start_times = {0.0, 1.0, 2.0};
+  for (double y0 : {0.0, 0.0, 1.0}) {   // third plan jumps 1 m sideways
+    std::vector<RefPoint> p;
+    for (int i = 0; i <= 50; ++i) {
+      p.push_back(RefPoint{0.1 * i, 0.0, y0, 0.0, 5.0, 0.0, 0.0});
+    }
+    for (std::size_t i = 0; i < p.size(); ++i) {p[i].x = 5.0 * p[i].t;}
+    seq.plans.push_back(p);
+  }
+  // plans 2 and 3 start where the vehicle is at their start time
+  for (std::size_t k = 1; k < 3; ++k) {
+    for (auto & r : seq.plans[k]) {r.x += 5.0 * seq.start_times[k];}
+  }
+  StanleyController st(limits());
+  PlantState init;
+  init.v = 5.0;
+  TrackingRunConfig cfg;
+  cfg.duration = 2.5;
+  cfg.plant = plantCfg();
+  const auto log = runTracking(st, seq, init, cfg);
+  EXPECT_EQ(log.would_reset, 1);
+  EXPECT_NEAR(log.max_start_deviation, 1.0, 0.02);
+  EXPECT_NEAR(log.ref_y[static_cast<std::size_t>(1.5 * cfg.rate_hz)], 0.0, 1e-12);
+  EXPECT_NEAR(log.ref_y[static_cast<std::size_t>(2.2 * cfg.rate_hz)], 1.0, 1e-12);
 }

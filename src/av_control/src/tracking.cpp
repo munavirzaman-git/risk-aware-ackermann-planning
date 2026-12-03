@@ -49,18 +49,45 @@ RefPoint sampleReference(const std::vector<RefPoint> & ref, double t)
 }
 
 std::optional<PathProjection> projectOnPolyline(
-  const std::vector<double> & xs, const std::vector<double> & ys, double px, double py)
+  const std::vector<double> & xs_in, const std::vector<double> & ys_in, double px, double py,
+  const std::vector<double> * yaws_in)
 {
-  const std::size_t n = xs.size();
-  if (n < 2 || ys.size() != n) {
+  if (xs_in.size() != ys_in.size() || (yaws_in && yaws_in->size() != xs_in.size())) {
     return std::nullopt;
+  }
+  // Drop repeated points (a stopped trajectory repeats its last position): zero-length segments have
+  // no direction, and the tangent there would otherwise be undefined.
+  std::vector<double> xs, ys, yw;
+  xs.reserve(xs_in.size());
+  ys.reserve(ys_in.size());
+  for (std::size_t i = 0; i < xs_in.size(); ++i) {
+    if (xs.empty() || std::hypot(xs_in[i] - xs.back(), ys_in[i] - ys.back()) > 1e-3) {
+      xs.push_back(xs_in[i]);
+      ys.push_back(ys_in[i]);
+      if (yaws_in) {yw.push_back((*yaws_in)[i]);}
+    }
+  }
+  const std::size_t n = xs.size();
+  if (n == 0) {
+    return std::nullopt;
+  }
+  if (n == 1) {   // a stopped plan: all points coincide. Its heading still defines "across".
+    if (yw.empty()) {
+      return std::nullopt;
+    }
+    PathProjection p;
+    p.x = xs[0];
+    p.y = ys[0];
+    p.yaw = yw[0];
+    p.cross_track = -std::sin(p.yaw) * (px - p.x) + std::cos(p.yaw) * (py - p.y);
+    return p;
   }
   std::size_t seg = 0;
   double best = std::numeric_limits<double>::infinity(), best_u = 0.0;
   for (std::size_t i = 0; i + 1 < n; ++i) {
     const double dx = xs[i + 1] - xs[i], dy = ys[i + 1] - ys[i];
     const double l2 = dx * dx + dy * dy;
-    const double u = l2 > 1e-12 ? std::clamp(((px - xs[i]) * dx + (py - ys[i]) * dy) / l2, 0.0, 1.0) : 0.0;
+    const double u = std::clamp(((px - xs[i]) * dx + (py - ys[i]) * dy) / l2, 0.0, 1.0);
     const double ex = xs[i] + u * dx - px, ey = ys[i] + u * dy - py;
     const double d2 = ex * ex + ey * ey;
     if (d2 < best) {
@@ -69,10 +96,21 @@ std::optional<PathProjection> projectOnPolyline(
       best_u = u;
     }
   }
-  // Vertex tangent: central difference (one-sided at the ends); skip zero-length neighbours.
+  // Vertex tangent: given yaw, else central difference inside and second-order one-sided at the ends
+  // (chord direction corrected by the turn to the next chord, weighted by length: exact on circles
+  // up to O(h^2)).
+  auto chord = [&](std::size_t i) {return std::atan2(ys[i + 1] - ys[i], xs[i + 1] - xs[i]);};
+  auto len = [&](std::size_t i) {return std::hypot(xs[i + 1] - xs[i], ys[i + 1] - ys[i]);};
   auto vertexYaw = [&](std::size_t i) {
-      const std::size_t a = i > 0 ? i - 1 : 0, b = std::min(i + 1, n - 1);
-      return std::atan2(ys[b] - ys[a], xs[b] - xs[a]);
+      if (!yw.empty()) {return yw[i];}
+      if (n == 2) {return chord(0);}
+      if (i == 0) {
+        return chord(0) - wrapAngle(chord(1) - chord(0)) * len(0) / (len(0) + len(1));
+      }
+      if (i == n - 1) {
+        return chord(n - 2) + wrapAngle(chord(n - 2) - chord(n - 3)) * len(n - 2) / (len(n - 3) + len(n - 2));
+      }
+      return std::atan2(ys[i + 1] - ys[i - 1], xs[i + 1] - xs[i - 1]);
     };
   const double y0 = vertexYaw(seg), y1 = vertexYaw(seg + 1);
   PathProjection p;
@@ -81,24 +119,21 @@ std::optional<PathProjection> projectOnPolyline(
   p.x = xs[seg] + best_u * (xs[seg + 1] - xs[seg]);
   p.y = ys[seg] + best_u * (ys[seg + 1] - ys[seg]);
   p.yaw = wrapAngle(y0 + best_u * wrapAngle(y1 - y0));
-  // Sign from the segment direction (exact side test); magnitude is the true distance.
-  const double dx = xs[seg + 1] - xs[seg], dy = ys[seg + 1] - ys[seg];
-  const double side = dx * (py - p.y) - dy * (px - p.x);
-  p.cross_track = std::copysign(std::sqrt(best), side);
-  if (best < 1e-24) {
-    p.cross_track = 0.0;
-  }
+  // Cross-track = offset ACROSS the path tangent. Beside the path this is the distance to it; past
+  // the end of the path (e.g. stopped short of a stop point) the along-path part is excluded.
+  p.cross_track = -std::sin(p.yaw) * (px - p.x) + std::cos(p.yaw) * (py - p.y);
   return p;
 }
 
 std::optional<PathProjection> projectOnReference(const std::vector<RefPoint> & ref, double px, double py)
 {
-  std::vector<double> xs(ref.size()), ys(ref.size());
+  std::vector<double> xs(ref.size()), ys(ref.size()), yaws(ref.size());
   for (std::size_t i = 0; i < ref.size(); ++i) {
     xs[i] = ref[i].x;
     ys[i] = ref[i].y;
+    yaws[i] = ref[i].yaw;
   }
-  return projectOnPolyline(xs, ys, px, py);
+  return projectOnPolyline(xs, ys, px, py, &yaws);
 }
 
 }  // namespace av_control

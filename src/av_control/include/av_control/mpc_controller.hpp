@@ -26,15 +26,24 @@ namespace av_control
 //   e_lat = -sin(yaw_r)(x - x_r) + cos(yaw_r)(y - y_r)    contouring (cross-track) error
 //   e_lon =  cos(yaw_r)(x - x_r) + sin(yaw_r)(y - y_r)    lag error (being early/late in time)
 // cost  sum_k  w_lat e_lat^2 + w_lon e_lon^2 + w_yaw (yaw - yaw_r)^2 + w_v (v - v_r)^2
+//            + w_accel_ff (a - a_r)^2 + w_steer_ff (delta - atan(L kappa_r))^2
 //            + w_sr delta_dot^2 + w_jerk jerk^2 + w_slack (s_k + s_k^2)
+//       The plan's acceleration and steering are FEED-FORWARD references: the planner already chose the
+//       comfort / safety trade-off (including emergency stops at 30 m/s^3). With only absolute jerk
+//       and steering-rate penalties the MPC smoothed a planned emergency stop and stopped 0.62 m
+//       beyond the planned stopping point (found in M2). The rate penalties now only regularise.
 //       + terminal weight (x w_terminal) on the k = N tracking terms
 // hard  |delta| <= delta_max, a in [-b_max, a_max], 0 <= v <= v_max,
 //       |delta_dot| <= rate_max, |jerk| <= j_max
+//       j_max must not be below the planner's emergency-stop jerk (30 m/s^3): a controller that brakes
+//       more gently than the plan runs ahead of it, towards the hazard (found in M2 with j_max = 5).
+//       Comfort comes from the jerk cost, not from this bound.
 // soft  |v^2 tan(delta) / L| <= ay_max + s_k, s_k >= 0   (k >= 1; configured friction, not estimated;
 //       soft so that a state already beyond the limit cannot make the problem infeasible)
 //
-// Actuator model. The vehicle takes a SPEED command u through its own speed loop, modelled as first
-// order: a = (u - v) / speed_tau. The MPC plans acceleration, so it sends the command that produces
+// Actuator model. The vehicle takes a SPEED command u; the vehicle interface slews its setpoint to u at
+// the acceleration limits, and the vehicle may follow the setpoint with a first-order lag:
+// a = (u - v) / speed_tau (speed_tau = 0: no lag). The MPC plans acceleration, so it sends the command that produces
 // the planned acceleration, u = v_plan(t_c) + speed_tau * a_plan(t_c) (t_c = control_period), and
 // estimates its current acceleration from its own last command, a_0 = (u_prev - v) / speed_tau.
 // Without this the plan assumes acceleration the vehicle never delivers: the MPC falls behind in
@@ -49,9 +58,10 @@ struct MpcConfig
   int N{25};
   double dt{0.1};
   double control_period{0.05};   // [s] the command is the plan at t = control_period
-  double speed_tau{0.3};         // [s] actuator model (see above); 0 = ideal
+  double speed_tau{0.0};         // [s] actuator lag model (see above); 0 = none
   double w_lat{10.0}, w_lon{2.0}, w_yaw{5.0}, w_v{1.0};
-  double w_steer_rate{5.0}, w_jerk{0.2};
+  double w_accel_ff{1.0}, w_steer_ff{10.0};
+  double w_steer_rate{0.5}, w_jerk{0.01};
   double w_slack{1000.0};
   double w_terminal{5.0};
   int max_iter{100};
@@ -63,8 +73,17 @@ struct MpcConfig
 class MpcController : public TrackingController
 {
 public:
+  // Thread safety: EVERY CasADi object (expressions, DM matrices, the solver) is created, used and
+  // destroyed under one global mutex. CasADi shares nodes and sparsity patterns between objects with
+  // non-atomic reference counts: unguarded parallel construction crashed 5 of 5 sandbox stress runs,
+  // and on cclab DM arguments built outside the lock crashed in Sparsity::nnz() (gdb). Controllers
+  // may live in parallel threads; their solves run one at a time. Solve time is measured inside
+  // the lock. One thread per controller.
   MpcController(const ControlLimits & lim, const MpcConfig & cfg = MpcConfig{},
     const PurePursuitConfig & fallback_cfg = PurePursuitConfig{});
+  ~MpcController() override;
+  MpcController(const MpcController &) = delete;
+  MpcController & operator=(const MpcController &) = delete;
   std::optional<TrackingCommand> compute(
     const TrackState & s, double tau, const std::vector<RefPoint> & ref) override;
   void reset() override;

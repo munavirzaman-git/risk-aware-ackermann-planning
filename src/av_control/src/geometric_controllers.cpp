@@ -51,13 +51,15 @@ std::optional<TrackingCommand> StanleyController::compute(
     return std::nullopt;
   }
   const double L = lim_.wheelbase;
-  std::vector<double> fx(ref.size()), fy(ref.size());
+  // Front-axle path and its exact tangent: the front axle moves along yaw + delta, tan(delta) = L kappa.
+  std::vector<double> fx(ref.size()), fy(ref.size()), fyaw(ref.size());
   for (std::size_t i = 0; i < ref.size(); ++i) {
     fx[i] = ref[i].x + L * std::cos(ref[i].yaw);
     fy[i] = ref[i].y + L * std::sin(ref[i].yaw);
+    fyaw[i] = ref[i].yaw + std::atan(L * ref[i].kappa);
   }
   const double xf = s.x + L * std::cos(s.yaw), yf = s.y + L * std::sin(s.yaw);
-  const auto p = projectOnPolyline(fx, fy, xf, yf);
+  const auto p = projectOnPolyline(fx, fy, xf, yf, &fyaw);
   if (!p) {
     return std::nullopt;
   }

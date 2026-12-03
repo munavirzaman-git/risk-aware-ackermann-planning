@@ -504,3 +504,49 @@ Tests: test_tracking 15/15 (workspace 141 tests, 0 failures).
 MPC speed profile: max lag 0.250 m, max speed error 0.684 m/s (at reference acceleration steps),
 0 fallbacks; solve time median 3.00 ms, p95 3.65 ms, max 4.46 ms.
 These are correctness tests, not the comparison (M2/M3).
+
+## Phase 8 M2 — tracking benchmark on the planner's own plans (cclab, 2026-12-03)
+
+Method: for 8 scenarios (Phase 4 road: straight, curve_speed, blocked_lane, both_blocked; Phase 7
+traffic, hybrid risk-aware planner: slow_lead_free, slow_lead_blocked, cut_in, hard_brake) x 30 seeds,
+the planner runs with ideal tracking and every plan is recorded. Each controller then tracks that plan
+sequence on a plant reproducing av_vehicle_interface (rate-limited steering, slewed speed setpoint),
+seeing only the latest plan, as the ROS node does. Exact as long as no planner reset would be
+triggered (counted). Plant ideal here (no lag, no delay); M3 sweeps mismatch. Paired Wilcoxon,
+Holm over 168 tests. Design and method: docs/phase8_tracking_design.md.
+
+Development findings (design notes, items 1-9): the stitched-trajectory reference let the MPC see
+future planner decisions (replaced by plan replay); MPC smoothed planned emergency stops and stopped
+0.62 m past the planned stop (fixed: plan acceleration/steering as feed-forward references);
+Stanley 0.13 m limit cycle from a first-order tangent at each new plan's start (fixed: plan's own
+heading); Pure Pursuit held full steering lock at standstill (fixed: path extended past its end;
+also affects the ROS node); CasADi not thread-safe (gdb on cclab: Sparsity::nnz in DM construction;
+all CasADi objects now under one lock; 16 vs 1 thread: 0 of 360 fields differ). M1 test numbers
+changed accordingly (MPC speed-profile lag 0.250 -> 0.106 m).
+
+Replay validity: 5 of 240 references non-exact, all both_blocked with Pure Pursuit, which cut the
+final lane change by up to 0.54 m and stopped 4.7-7 deg off the plan heading (beyond the planner's
+0.5 m / 0.1 rad reset thresholds); Stanley and MPC never did. Excluding them (--exact-only) changes
+no conclusion. Raw: docs/results/phase8_m2_tracking.csv, summaries phase8_m2_summary{,_exact}.csv.
+
+Medians (PP / Stanley / MPC), all differences p_holm <= 0.0007 unless noted:
+| Scenario | cross-track RMS [m] | cross-track max [m] | lag RMS [m] | max ahead of plan [m] |
+|---|---|---|---|---|
+| curve_speed | 0.130 / 0.0043 / 0.0023 | 0.335 / 0.013 / 0.007 | 0.094 / 0.022 / 0.008 | 0.130 / 0 / 0.013 |
+| blocked_lane | 0.051 / 0.0021 / 0.0009 | 0.134 / 0.007 / 0.003 | 0.056 / 0.035 / 0.006 | 0.063 / 0.039 / 0.015 |
+| slow_lead_free | 0.050 / 0.0022 / 0.0011 | 0.170 / 0.010 / 0.005 | 0.031 / 0.017 / 0.007 | 0.037 / 0.015 / 0.017 (MPC-ST n.s.) |
+| slow_lead_blocked | 0 / 0 / 0 | 0 / 0 / 0 | 0.072 / 0.072 / 0.011 | 0 / 0 / 0.0014 |
+| cut_in | 0.0003 / 0 / 0 | 0.0015 / 0.0001 / 0.0001 | 0.025 / 0.025 / 0.012 | 0 / 0 / 0.018 |
+| hard_brake | 0 / 0 / 0 | 0 / 0 / 0 | 0.118 / 0.118 / 0.020 | 0 / 0 / 0.008 |
+| both_blocked | 0 / 0 / 0 (n.s.) | 0 / 0 / 0 (n.s.) | 0.125 / 0.134 / 0.021 | 0 / 0 / 0 |
+| straight | 0.0020 / 0.0001 / 0.0000 | 0.007 / 0.0004 / 0.0002 | 0.030 / 0.030 / 0.005 | 0.022 / 0.022 / 0.009 |
+Jerk RMS within 5 % across controllers in every scenario (MPC higher in cut_in 1.29 vs 1.24 and
+slow_lead_blocked 0.385 vs 0.368; lower in hard_brake 1.04 vs 1.06 and both_blocked 0.37 vs 0.42).
+
+Conclusions (ideal actuator): lateral MPC < Stanley << Pure Pursuit wherever the vehicle turns;
+Stanley gets almost all of the gain, MPC vs Stanley is millimetres. Timing: MPC lag 4-8x lower in
+every scenario; the price is being ahead of the plan by ~1-2 cm (median) in braking scenarios where
+the geometric controllers always fall behind. Comfort is set by the plan, not the tracker, with an
+ideal actuator. Hypotheses 1 and 2 supported; 3 (mismatch) is M3.
+Real time (single thread, cclab): MPC solve median 2.61 ms, p95 5.76 ms, max 7.11 ms (budget 40 ms);
+0 fallbacks in 720 benchmark runs. Figures: docs/results/phase8_m2_{curve_speed,hard_brake}_1.png.

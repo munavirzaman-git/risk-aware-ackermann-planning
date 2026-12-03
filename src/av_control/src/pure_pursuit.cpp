@@ -41,6 +41,7 @@ std::optional<PurePursuitCommand> purePursuit(
       cfg.lookahead_min, cfg.lookahead_max);
   double remaining = ld;
   double tx = path.back().x, ty = path.back().y;
+  bool found = false;
   {
     double sx = path[seg].x + best_u * (path[seg + 1].x - path[seg].x);
     double sy = path[seg].y + best_u * (path[seg + 1].y - path[seg].y);
@@ -50,12 +51,32 @@ std::optional<PurePursuitCommand> purePursuit(
         const double w = l > 1e-12 ? remaining / l : 0.0;
         tx = sx + w * (path[i].x - sx);
         ty = sy + w * (path[i].y - sy);
+        found = true;
         break;
       }
       remaining -= l;
       sx = path[i].x;
       sy = path[i].y;
     }
+  }
+  if (!found) {
+    // The path ends within the lookahead distance (e.g. a stopping plan). Aiming at its last point
+    // makes the arc curvature 2 sin(alpha) / d unbounded as d -> 0: at standstill the steering went
+    // to full lock (found in Phase 8 M2). Standard practice: extend the path beyond its end along its
+    // final direction, so the lookahead point stays a full lookahead distance away. If the path has
+    // no direction at all (every point identical), aim straight ahead.
+    double hx = std::cos(yaw), hy = std::sin(yaw);
+    for (std::size_t i = path.size() - 1; i > 0; --i) {
+      const double dx = path[i].x - path[i - 1].x, dy = path[i].y - path[i - 1].y;
+      const double l = std::hypot(dx, dy);
+      if (l > 1e-3) {
+        hx = dx / l;
+        hy = dy / l;
+        break;
+      }
+    }
+    tx = path.back().x + remaining * hx;
+    ty = path.back().y + remaining * hy;
   }
   // Bearing of the lookahead point in the vehicle frame -> arc curvature -> steering.
   const double c = std::cos(yaw), s = std::sin(yaw);

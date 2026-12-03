@@ -13,6 +13,8 @@ find_package(av_interfaces REQUIRED)
 find_package(ackermann_msgs REQUIRED)
 find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
+find_package(av_local_planning REQUIRED)   # tracking benchmark: planner references (Phase 8 M2)
+find_package(av_risk REQUIRED)
 # CasADi 3.8.2 built from source with IPOPT (Phase 6), for the MPC (override with -Dcasadi_DIR=...).
 find_package(casadi REQUIRED HINTS $ENV{HOME}/opt/casadi $ENV{HOME}/opt/casadi/lib/cmake/casadi)
 if(TARGET casadi::casadi)
@@ -48,6 +50,15 @@ target_link_libraries(pure_pursuit_node
   ${nav_msgs_TARGETS}
   ${std_msgs_TARGETS}
 )
+
+# Tracking benchmark (M2/M3): planner plan sequences x controllers, multi-threaded.
+find_package(Threads REQUIRED)
+add_executable(tracking_benchmark src/tracking_benchmark_main.cpp)
+target_link_libraries(tracking_benchmark ${PROJECT_NAME}_mpc av_local_planning::av_local_planning
+  av_risk::av_risk Threads::Threads)
+set_target_properties(tracking_benchmark PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+install(TARGETS tracking_benchmark DESTINATION lib/${PROJECT_NAME})
+install(PROGRAMS scripts/analyze_tracking.py scripts/plot_tracking_case.py DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME} ${PROJECT_NAME}_mpc
