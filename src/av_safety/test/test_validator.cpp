@@ -257,13 +257,29 @@ TEST(Validator, CollisionStaticAndMoving)
   in.objects[0].x = 15.0;
   in.objects[0].vx = 10.0;
   EXPECT_TRUE(validate(in, cfg).ok) << validate(in, cfg).reason;
-  // a car in the next lane: no conflict (lateral gap 3.5 - 1.8 = 1.7 m > 2 * 0.6 m margin at 3 s)
+  // a parked car in the next lane: no conflict (lateral gap 3.5 - 1.82/2 - 1.8/2 = 1.69 m > 0.1 m margin)
   in.objects[0].x = 20.0;
   in.objects[0].vx = 0.0;
   in.objects[0].y = 3.5;
   EXPECT_TRUE(validate(in, cfg).ok) << validate(in, cfg).reason;
   // a car cutting in from the next lane
   in.objects[0].vy = -2.0;
+  EXPECT_EQ(validate(in, cfg).check, Check::Collision);
+}
+
+TEST(Validator, StaticObjectsGetNoGrowingMargin)
+{
+  // passing a parked car with 0.2 m lateral clearance (the planner's design clearance is 0.3 m): a static
+  // object keeps margin0 = 0.1 m at every time, so this passes; the same gap to a slowly MOVING object
+  // closes once the margin has grown past 0.2 m (t > 1 s)
+  Config cfg;
+  Input in = nominal();
+  Object o;
+  o.x = 20.0;
+  o.y = 0.5 * 1.82 + 0.2 + 0.9;   // ego half-width + 0.2 m + object half-width
+  in.objects = {o};
+  EXPECT_TRUE(validate(in, cfg).ok) << validate(in, cfg).reason;
+  in.objects[0].vx = 0.5;
   EXPECT_EQ(validate(in, cfg).check, Check::Collision);
 }
 

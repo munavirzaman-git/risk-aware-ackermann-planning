@@ -256,7 +256,7 @@ Verdict checkRoad(const Input & in, const Config & cfg)
 
 Verdict checkCollision(const Input & in, const Config & cfg)
 {
-  if (!in.have_perception || in.objects.empty()) {
+  if (in.objects.empty()) {   // map obstacles are checked even without perception
     return Verdict{};
   }
   const double tau0 = std::max(0.0, in.now - in.plan_stamp);
@@ -267,9 +267,11 @@ Verdict checkCollision(const Input & in, const Config & cfg)
       break;
     }
     const PlanPoint p = samplePlan(in.plan, tau);
-    const Box ego = footprint(cfg.vehicle, p.x, p.y, p.yaw, cfg.margin0 + cfg.margin_growth * s);
     for (std::size_t k = 0; k < in.objects.size(); ++k) {
       const Object & o = in.objects[k];
+      const bool moving = std::hypot(o.vx, o.vy) >= cfg.static_speed;
+      const double margin = cfg.margin0 + (moving ? cfg.margin_growth * s : 0.0);
+      const Box ego = footprint(cfg.vehicle, p.x, p.y, p.yaw, margin);
       const double dt = obj_age + s;
       Box ob;
       ob.c.x = o.x + o.vx * dt;
@@ -279,8 +281,8 @@ Verdict checkCollision(const Input & in, const Config & cfg)
       ob.hw = 0.5 * o.width;
       if (overlap(ego, ob)) {
         char buf[160];
-        std::snprintf(buf, sizeof(buf), "plan meets object %zu at t +%.1f s (margin %.2f m)", k, s,
-          cfg.margin0 + cfg.margin_growth * s);
+        std::snprintf(buf, sizeof(buf), "plan meets %s object %zu at t +%.1f s (margin %.2f m)",
+          moving ? "moving" : "static", k, s, margin);
         return fail(Check::Collision, buf, tau);
       }
     }

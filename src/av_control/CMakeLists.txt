@@ -15,6 +15,7 @@ find_package(nav_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(av_local_planning REQUIRED)   # tracking benchmark: planner references (Phase 8 M2)
 find_package(av_risk REQUIRED)
+find_package(av_safety REQUIRED)        # Phase 9 M2: offline validator replay
 # CasADi 3.8.2 built from source with IPOPT (Phase 6), for the MPC (override with -Dcasadi_DIR=...).
 find_package(casadi REQUIRED HINTS $ENV{HOME}/opt/casadi $ENV{HOME}/opt/casadi/lib/cmake/casadi)
 if(TARGET casadi::casadi)
@@ -72,6 +73,10 @@ target_link_libraries(tracking_benchmark ${PROJECT_NAME}_mpc av_local_planning::
   av_risk::av_risk Threads::Threads)
 set_target_properties(tracking_benchmark PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 install(TARGETS tracking_benchmark DESTINATION lib/${PROJECT_NAME})
+add_executable(safety_replay src/safety_replay_main.cpp)
+target_link_libraries(safety_replay av_safety::av_safety av_local_planning::av_local_planning
+  av_risk::av_risk Threads::Threads)
+install(TARGETS safety_replay DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/analyze_tracking.py scripts/plot_tracking_case.py scripts/analyze_m3.py
   scripts/analyze_m3b.py
   scripts/run_phase8_m3.sh DESTINATION lib/${PROJECT_NAME})

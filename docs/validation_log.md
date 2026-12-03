@@ -731,3 +731,12 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
 - Five checks in order: freshness, consistency (1.0 m / 0.25 rad), dynamic limits, road, collision (3 s).
 - Safe stop: braking builds up at 30 m/s^3 to 6 m/s^2 along the last validated path, straight beyond it.
 - colcon test av_safety: 17/17 passed.
+
+## Phase 9 M2 — offline validator replay (2026-12-03, cclab)
+- Margin change before any logged run: collision margin 0.1 m (+0.1 m/s only for moving objects), from the planner's design clearances; av_safety tests 18/18.
+- safety_replay: 240 plan sequences (8 scenarios x 30 seeds), every published plan validated at publication.
+- False vetoes: 0 / 52800 plans; 0 / 240 sequences stopped.
+- Headroom (min): collision margin 0.305 m blocked_lane (veto < 0.10), 0.61 m cut_in; road 0.309 m slow_lead_free.
+- Jerk max 30.0 m/s^3 in cut_in / hard_brake (planned emergency stops); validator limit 35: margin is the 5 m/s^3 tolerance only.
+- Detection: 11 corruptions, every 10th clean plan, 100% detected each; by the intended check 100% except drift_off_road 93.5% (limits 6.5%).
+- Offline, consistency and freshness cannot false-veto (ideal tracking, fresh inputs): tested in Gazebo (M3).

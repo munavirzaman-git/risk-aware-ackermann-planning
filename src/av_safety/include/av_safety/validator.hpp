@@ -80,7 +80,8 @@ struct Input
   // perception
   std::vector<Object> objects;
   double objects_stamp{0.0};
-  bool have_perception{true};   // false: there is no perception in this configuration (road-only scenarios)
+  bool have_perception{true};   // false: no perception in this configuration (road scenarios); its age is
+                                // then not checked, but `objects` (e.g. map obstacles) still are
   Road road;
 };
 
@@ -102,11 +103,16 @@ struct Config
   double tol_curvature{0.02};
   // road
   double road_margin{0.0};   // footprint corners must stay this far inside the bounds
-  // collision: constant-velocity objects, footprint inflated by margin0 + growth * t
+  // collision: constant-velocity objects; the footprint is inflated by margin0, plus growth * t for
+  // MOVING objects (a stand-in for prediction uncertainty; a static obstacle's position does not grow
+  // uncertain). The margins must stay below the planner's own design clearances (static: 0.3 m on a
+  // 0.1 m grid; moving, risk-aware: floor 0.1 m + kappa * sigma), or clean plans are vetoed: the validator
+  // looks for plans INTO objects, it does not re-impose the planner's clearance.
   double horizon{3.0};
   double collision_dt{0.1};
-  double margin0{0.3};
-  double margin_growth{0.1};   // [m/s]
+  double margin0{0.1};
+  double margin_growth{0.1};   // [m/s], moving objects only
+  double static_speed{0.1};    // [m/s] objects slower than this count as static
 };
 
 // --- verdict ----------------------------------------------------------------------------------
