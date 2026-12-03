@@ -725,3 +725,9 @@ Predicted a larger nominal hard_brake gap; not observed: no drive demanded more 
 (no planned emergency stop was triggered; normal stops brake below the cap), so the cap never acted and
 the Phase 7 Gazebo results stand. Consequence: the planned emergency stop at full max_decel has never been
 executed in Gazebo; Phase 9 fault injection should exercise it.
+
+## Phase 9 M1 — av_safety: independent validator and safe stop (2026-12-03, cclab)
+- New package av_safety (no dependencies on the stack): own footprint, rectangle-overlap test, road projection.
+- Five checks in order: freshness, consistency (1.0 m / 0.25 rad), dynamic limits, road, collision (3 s).
+- Safe stop: braking builds up at 30 m/s^3 to 6 m/s^2 along the last validated path, straight beyond it.
+- colcon test av_safety: 17/17 passed.
