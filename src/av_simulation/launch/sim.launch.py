@@ -210,9 +210,21 @@ def generate_launch_description():
                     name='local_planner', output='screen',
                     parameters=[vehicle_params, road_file, sim_time, {'refine_mode': refine}, planner_extra]
                     + planner_files))
-            actions.append(Node(
-                package='av_control', executable='pure_pursuit_node', output='screen',
-                parameters=[vehicle_params, sim_time]))
+            controller = LaunchConfiguration('controller').perform(context)
+            if controller == 'pure_pursuit_node':   # Phase 4 node (default; Phases 4-7)
+                actions.append(Node(
+                    package='av_control', executable='pure_pursuit_node', output='screen',
+                    parameters=[vehicle_params, sim_time]))
+            else:   # Phase 8: pure_pursuit | stanley | mpc behind the common tracking interface
+                actions.append(Node(
+                    package='av_control', executable='tracking_controller_node', output='screen',
+                    parameters=[vehicle_params, sim_time, {
+                        'controller': controller,
+                        'stats_file': LaunchConfiguration('tracking_stats').perform(context),
+                        'model_speed_tau': float(LaunchConfiguration('model_speed_tau').perform(context)),
+                        'model_delay': float(LaunchConfiguration('model_delay').perform(context)),
+                        'pose_age_compensation':
+                            LaunchConfiguration('pose_age_compensation').perform(context) == 'true'}]))
             if road.get('traffic'):
                 actions.append(Node(
                     package='av_perception_sim', executable='traffic_node', output='screen',
@@ -301,6 +313,16 @@ def generate_launch_description():
         DeclareLaunchArgument('emergency_stop', default_value='false', description='planned emergency stop'),
         DeclareLaunchArgument('ca_when_braking', default_value='false',
                               description='perception: lane-following CA prediction for braking vehicles'),
+        DeclareLaunchArgument('controller', default_value='pure_pursuit_node',
+                              description='pure_pursuit_node (Phase 4) | pure_pursuit | stanley | mpc (Phase 8)'),
+        DeclareLaunchArgument('tracking_stats', default_value='',
+                              description='Phase 8 controller node: statistics file'),
+        DeclareLaunchArgument('model_speed_tau', default_value='0.0',
+                              description='Phase 8: speed lag told to the controllers (identified: 0)'),
+        DeclareLaunchArgument('pose_age_compensation', default_value='false',
+                              description='Phase 8: extrapolate the pose to now (M4c)'),
+        DeclareLaunchArgument('model_delay', default_value='0.0',
+                              description='Phase 8: delay compensation (identified: 0)'),
         DeclareLaunchArgument('refine', default_value='off',
                               description="trajectory refinement: off | triggered | always"),
         DeclareLaunchArgument('road_scenario', default_value='',

@@ -20,8 +20,8 @@ against fixed-margin baselines with repeated, recorded experiments.
 | 5 | Dynamic-obstacle prediction, spatiotemporal collision checking | Done |
 | 6 | Trajectory optimization (CasADi) | Done |
 | 7 | Risk-aware adaptive planning (research contribution) | Done |
-| 8 | MPC tracking vs. Pure Pursuit / Stanley | Next |
-| 9 | Full integration, validator, safe stop | |
+| 8 | MPC tracking vs. Pure Pursuit / Stanley | Done |
+| 9 | Full integration, validator, safe stop | Next |
 | 10 | Benchmarking, documentation | |
 
 ## Architecture (current)
@@ -198,6 +198,21 @@ p <= 0.0005) at a 1-7 % progress cost vs nominal; robust to perception noise 3x 
 Not supported in full: worst-case keeps larger tails in cut-ins. In Gazebo (8 drives) 0 collisions,
 after finding that a prediction step too slow for real time had made predictions ~1 s stale; a stepped
 simulation hid it. Details: docs/validation_log.md, docs/results/phase7_*.
+
+## Phase 8 — MPC tracking vs. Pure Pursuit / Stanley
+
+Three controllers behind one interface track the planner's own plans: Pure Pursuit, Stanley (front-axle
+path built from the rear-axle plan, exact on circles) and a CasADi/IPOPT MPC (kinematic bicycle, time-indexed
+contouring + lag error, plan acceleration/steering as feed-forward, 3-8 ms per solve at 20 Hz).
+Benchmark on 240 recorded plan sequences (replayed exactly as the ROS node sees them): with an ideal
+actuator the MPC is best laterally and keeps the plan's timing 4-8x better. A 27-condition model-mismatch
+sweep found the first MPC the LEAST robust controller under unmodelled lag or delay; the cause (speed command
+relative to the measured speed) was fixed in v2 (absolute setpoint + delay compensation for every controller),
+after which it had the fewest planner resets of all three. Gazebo identification found the simulated car
+could brake at only 4.9 of the planned 6 m/s^2 (rear-only braking); fixed (all-wheel braking). In Gazebo the
+MPC remains best laterally, but its timing advantage disappears: its position feedback reproduces the
+localization error (and a 10-20 ms stale pose, until compensated), while the geometric controllers' open-loop
+speed law is immune. Details: docs/phase8_tracking_design.md, docs/validation_log.md, docs/results/phase8_*.
 
 ## Building CasADi (needed from Phase 6)
 

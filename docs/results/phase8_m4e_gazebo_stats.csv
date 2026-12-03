@@ -1,0 +1,16 @@
+road,controller,resets,commands,stops,mpc_solves,mpc_fallbacks,solve_ms_median,solve_ms_p95,solve_ms_max,callback_ms_max,callback_overruns,perception_overrun,pose_age_comp,pose_age_ms_median,pose_age_ms_max
+curve_speed_3,pure_pursuit,0,730,2,0,0,0,0,0,0.120401,0,0,1,10,20
+blocked_lane_3,pure_pursuit,0,990,2,0,0,0,0,0,0.095965,0,0,1,10,20
+slow_lead_free_1,pure_pursuit,0,1087,2,0,0,0,0,0,0.097858,0,0,1,10,20
+cut_in_2,pure_pursuit,0,1288,2,0,0,0,0,0,0.100772,0,0,1,10,20
+hard_brake_1,pure_pursuit,0,1527,2,0,0,0,0,0,0.093041,0,0,1,10,20
+curve_speed_3,stanley,0,730,2,0,0,0,0,0,0.131469,0,0,1,10,20
+blocked_lane_3,stanley,0,989,2,0,0,0,0,0,0.129876,0,0,1,10,20
+slow_lead_free_1,stanley,0,1087,2,0,0,0,0,0,0.106681,0,0,1,10,20
+cut_in_2,stanley,0,1287,2,0,0,0,0,0,0.090136,0,0,1,10,20
+hard_brake_1,stanley,0,1527,2,0,0,0,0,0,0.106501,0,0,1,10,20
+curve_speed_3,mpc,0,730,2,730,0,4.49765,5.88355,7.27716,7.41111,0,0,1,10,20
+blocked_lane_3,mpc,0,990,2,990,0,3.87223,5.04622,6.78959,6.92169,0,0,1,10,20
+slow_lead_free_1,mpc,0,1087,2,1087,0,3.95389,4.98663,6.83351,6.94194,0,0,1,10,20
+cut_in_2,mpc,0,1287,2,1287,0,3.85992,4.93969,6.63716,6.75523,0,0,1,10,20
+hard_brake_1,mpc,0,1527,2,1527,0,3.94744,5.10622,6.83954,7.07076,0,0,1,10,20

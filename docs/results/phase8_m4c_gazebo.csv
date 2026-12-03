@@ -1,0 +1,5 @@
+road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc,cmd_jerk_max,cmd_jerk_rms,truth_jerk_max,truth_jerk_rms,refined_frac,emergency_cycles,controller,track_cte_rms,track_cte_max,lag_rms,ahead_max
+curve_speed_3,reached end of road,32.58,401.00,14.744,14.873,0.1615,0.3619,0.3181,nan,0,0,inf,inf,1.642,0.3998,4.993,0.8061,0.000,0,pure_pursuit,0.1615,0.3619,0.1124,0.2497
+cut_in_2,reached end of road,60.76,611.00,10.025,12.081,0.1244,0.3704,0.2641,3.266,0,0,3.409,6.415,7.176,1.2400,7.812,1.2938,0.000,0,pure_pursuit,0.1244,0.3704,0.0589,0.0836
+curve_speed_3,reached end of road,32.56,401.00,14.772,14.911,0.1343,0.3601,0.2488,nan,0,0,inf,inf,1.642,0.3998,4.828,0.9604,0.000,0,mpc,0.1343,0.3601,0.1789,0.2928
+cut_in_2,reached end of road,60.74,611.00,10.017,12.105,0.0931,0.2806,0.1775,3.366,0,0,3.522,9.164,7.176,1.2475,8.660,1.4033,0.000,0,mpc,0.0931,0.2806,0.1247,0.2816

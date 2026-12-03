@@ -1,0 +1,16 @@
+road,controller,resets,commands,stops,mpc_solves,mpc_fallbacks,solve_ms_median,solve_ms_p95,solve_ms_max,callback_ms_max,callback_overruns,perception_overrun
+curve_speed_3,pure_pursuit,0,726,2,0,0,0,0,0,0.107012,0,0
+blocked_lane_3,pure_pursuit,0,1006,2,0,0,0,0,0,0.1194,0,0
+slow_lead_free_1,pure_pursuit,0,1081,2,0,0,0,0,0,0.130598,0,0
+cut_in_2,pure_pursuit,0,1282,2,0,0,0,0,0,0.103056,0,0
+hard_brake_1,pure_pursuit,0,1521,2,0,0,0,0,0,0.130007,0,0
+curve_speed_3,stanley,0,724,2,0,0,0,0,0,0.113662,0,0
+blocked_lane_3,stanley,0,1005,2,0,0,0,0,0,0.109596,0,0
+slow_lead_free_1,stanley,0,1083,2,0,0,0,0,0,0.135405,0,0
+cut_in_2,stanley,0,1284,2,0,0,0,0,0,0.157639,0,0
+hard_brake_1,stanley,0,1521,2,0,0,0,0,0,0.149486,0,0
+curve_speed_3,mpc,0,723,2,723,0,4.74585,6.12778,7.77147,7.90485,0,0
+blocked_lane_3,mpc,0,1005,2,1005,0,4.04697,5.27778,6.51283,6.62637,0,0
+slow_lead_free_1,mpc,0,1087,2,1087,0,4.0931,5.0618,6.4949,6.60709,0,0
+cut_in_2,mpc,0,1286,2,1286,0,3.92212,5.00483,6.51503,6.64479,0,0
+hard_brake_1,mpc,0,1525,2,1525,0,4.07627,5.23384,7.32533,7.46626,0,0

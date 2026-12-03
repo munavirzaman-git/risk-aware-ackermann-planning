@@ -52,6 +52,19 @@ target_link_libraries(pure_pursuit_node
   ${std_msgs_TARGETS}
 )
 
+# Phase 8 M4b: ROS node for the three tracking controllers (controller:=pure_pursuit|stanley|mpc).
+add_executable(tracking_controller_node src/tracking_controller_node.cpp)
+target_link_libraries(tracking_controller_node
+  ${PROJECT_NAME}_mpc
+  rclcpp::rclcpp
+  ${av_interfaces_TARGETS}
+  ${ackermann_msgs_TARGETS}
+  ${nav_msgs_TARGETS}
+  ${std_msgs_TARGETS}
+)
+set_target_properties(tracking_controller_node PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
+install(TARGETS tracking_controller_node DESTINATION lib/${PROJECT_NAME})
+
 # Tracking benchmark (M2/M3): planner plan sequences x controllers, multi-threaded.
 find_package(Threads REQUIRED)
 add_executable(tracking_benchmark src/tracking_benchmark_main.cpp)

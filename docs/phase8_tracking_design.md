@@ -282,3 +282,22 @@ plus "told" delay rows where every controller is delay-compensated. Consistency 
 that matches an M3 condition, Pure Pursuit and Stanley must reproduce M3 bit for bit (only the MPC
 changed). analyze_m3b.py reports v2 against Stanley, Pure Pursuit and v1 (Holm over all tests). The
 M3 record stays as it is: v1 is reproducible with --mpc-v1 (SET m3).
+
+## M4 — Gazebo
+
+**M4a, identification** (actuator_id_test.py): the Gazebo steering is the rate-limited kinematic model
+(no delay, no lag, yaw gain 1.00-1.03); speed had no lag or delay either, but braking was capped at
+~4.9 m/s^2 (rear-only braking, rear wheels sliding) against the stack's 6.0. Fixed by driving and
+braking all four wheels (front wheels at exact Ackermann rolling speeds): 6.00 m/s^2, slip ~1 %, steering
+unchanged, Phase 2 circle gate passes. The Gazebo vehicle is now M3's nominal plant.
+
+**M4b, the controllers in ROS 2** (tracking_controller_node, `sim.launch.py controller:=pure_pursuit|
+stanley|mpc`): the same controller objects as the benchmark, the latest plan (stale -> stop), state from
+/localization/odom (noisy localization, unlike the benchmark's true state), steering and acceleration
+taken as the last commands, 20 Hz, model delay and speed lag 0 as identified. Statistics file (MPC
+solves, fallbacks, solve time, callback time). The Phase 4 pure_pursuit_node remains the default.
+Validation: run_phase8_validation.sh, 5 scenarios x 3 controllers; road_run_monitor with extended:=true
+adds lag, max ahead of plan and a cross-track error robust to stopped plans (checked against hand-made
+plans: straight, stopped, curve), all against the plan active at each moment, from ground truth.
+What Gazebo adds over the benchmark: real ROS timing, localization noise, the live planner reacting to
+the actual vehicle (resets), and the vehicle's physics.

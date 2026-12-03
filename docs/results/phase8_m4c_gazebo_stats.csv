@@ -1,0 +1,5 @@
+road,controller,resets,commands,stops,mpc_solves,mpc_fallbacks,solve_ms_median,solve_ms_p95,solve_ms_max,callback_ms_max,callback_overruns,perception_overrun
+curve_speed_3,pure_pursuit,0,726,2,0,0,0,0,0,0.09918,0,0
+cut_in_2,pure_pursuit,0,1286,2,0,0,0,0,0,0.108664,0,0
+curve_speed_3,mpc,0,728,2,728,0,4.55309,6.00183,7.0206,7.1798,0,0
+cut_in_2,mpc,0,1286,2,1286,0,4.00162,5.04626,6.51001,6.63927,0,0

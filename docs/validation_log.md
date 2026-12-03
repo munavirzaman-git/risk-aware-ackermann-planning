@@ -670,3 +670,46 @@ scrubbing. Re-identification, two runs, identical:
 The Gazebo vehicle now matches the planning / control model: the M3 "nominal" plant. Open item: the
 Phase 7 Gazebo runs (M4) used the rear-braked vehicle (max ~4.9 m/s^2) and should be repeated.
 Raw: docs/results/phase8_m4_actuator_id_4wd_run{1,2}.*
+
+## Phase 8 M4b-e — the three controllers in ROS 2 + Gazebo (Phase 8 complete; cclab, 2026-12-03)
+
+tracking_controller_node (sim.launch.py controller:=pure_pursuit|stanley|mpc): the benchmark's controller
+objects at 20 Hz on the latest plan and /localization/odom (noisy localization; the benchmark used the
+true state); MPC v2; model delay and speed lag 0 as identified (M4a). run_phase8_validation.sh: 5
+scenarios (curve_speed_3, blocked_lane_3; traffic with the Phase 7 hybrid planner: slow_lead_free_1,
+cut_in_2, hard_brake_1) x 3 controllers; road_run_monitor extended: lag, max ahead of plan, cross-track
+robust to stopped plans, all vs the active plan from ground truth. One run per scenario (demonstration;
+localization noise seeded identically for all controllers).
+Bring-up: node crashed at start (CasADi IPOPT plugin could not find libmetis: non-interactive shells do
+not read ~/.bashrc); the script now sets the library path itself and stops if the files are missing.
+
+Finding (M4b -> M4c -> M4d): with the M2 prediction (MPC timing 4-8x better) the MPC was WORST at timing in
+Gazebo (lag RMS 0.12-0.18 m vs 0.04-0.11 m), errors growing with speed. Measured cause, in two parts:
+(1) the pose is stale when used: one 50 Hz ground-truth sample behind (20 ms at the monitor; 10 ms median,
+20 ms max at the controller). The MPC's time-indexed position feedback reads a stale pose as "behind" and
+drives ahead (worst ahead 0.27-0.29 m). Fix: pose-age compensation for every controller (extrapolate from
+the message stamp with speed and yaw rate). (2) the localization noise itself (time-aligned RMS 0.09-0.14 m
+per axis, matching the model's 0.11 m): after (1), the MPC's lag equals 0.85-0.9 x the along-road noise in
+every scenario. Pure Pursuit / Stanley set speed from the plan only, so localization never reaches their
+timing. A first explanation (noise only) predicted MPC lag vs the estimate of 0.01-0.02 m; measured
+0.09-0.10 m: refuted, which led to the staleness measurement.
+
+Record run (M4e, pose-age compensation on): 15/15 reached the end of the road, 0 collisions, 0 planner
+fallbacks, 0 resets, 0 warnings. MPC solve p95 <= 5.9 ms, max 7.3 ms, callback max 7.4 ms, 0 fallbacks.
+| scenario | cross-track RMS PP/ST/MPC [m] | cross-track max | lag RMS | worst ahead | truth jerk RMS |
+|---|---|---|---|---|---|
+| curve_speed_3 | 0.165 / 0.131 / 0.134 | 0.36 / 0.36 / 0.36 | 0.117 / 0.041 / 0.077 | 0.26 / 0.10 / 0.13 | 0.81 / 0.88 / 0.95 |
+| blocked_lane_3 | 0.107 / 0.111 / 0.078 | 0.24 / 0.27 / 0.19 | 0.088 / 0.036 / 0.119 | 0.09 / 0.04 / 0.12 | 0.64 / 0.66 / 0.73 |
+| slow_lead_free_1 | 0.127 / 0.138 / 0.095 | 0.40 / 0.43 / 0.29 | 0.079 / 0.071 / 0.119 | 0.10 / 0.09 / 0.13 | 0.63 / 0.65 / 0.72 |
+| cut_in_2 | 0.125 / 0.136 / 0.094 | 0.37 / 0.39 / 0.28 | 0.059 / 0.053 / 0.120 | 0.08 / 0.08 / 0.13 | 1.29 / 1.30 / 1.39 |
+| hard_brake_1 | 0.121 / 0.124 / 0.090 | 0.39 / 0.41 / 0.29 | 0.041 / 0.039 / 0.113 | 0.10 / 0.09 / 0.09 | 1.02 / 1.03 / 1.09 |
+Without compensation (M4b) the MPC's worst ahead was 0.27-0.29 m and its curve lag 0.179 m; PP/ST unchanged.
+Safety equal across controllers (min gap hard_brake 15.6 / 14.5 / 14.5 m; cut_in TTC 6.4 / 6.4 / 9.1 s).
+
+Conclusions: laterally the MPC is best in Gazebo too (cross-track RMS and max 25-30 % lower in 4 of 5
+scenarios; equal on the curve), but every controller is limited by localization (~0.1 m), not by its
+control law: the benchmark's millimetre differences are invisible here. Longitudinally the MPC's timing
+advantage does not survive realistic localization: its position feedback reproduces the estimator's
+along-road error (and its staleness, until compensated) and adds 6-15 % jerk, while the open-loop speed
+law of PP/Stanley is immune. A controller cannot be more accurate than the state it closes the loop on.
+Raw: docs/results/phase8_m4{,c,d,e}_gazebo*.csv

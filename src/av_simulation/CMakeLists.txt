@@ -7,5 +7,6 @@ install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py
   scripts/actuator_id_test.py scripts/road_run_monitor.py
   scripts/run_phase5_validation.sh
   scripts/run_phase6_validation.sh
+  scripts/run_phase8_validation.sh
   scripts/run_phase7_validation.sh DESTINATION lib/${PROJECT_NAME})
 ament_package()
