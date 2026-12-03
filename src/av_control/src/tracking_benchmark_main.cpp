@@ -25,6 +25,9 @@
 //                      [--speed-tau s] [--model-speed-tau s] [--dump scenario:seed:prefix]
 //                      [--scenarios a,b] [--controllers pure_pursuit,stanley,mpc]
 //                      [--label name] [--pp-lookahead-time s] [--pp-lookahead-min m] [--stanley-k k]
+//                      [--mpc-v1] [--model-delay s]
+// --mpc-v1 reproduces M1-M3 (speed command relative to the measured speed); default is v2 (M3b).
+// --model-delay wraps EVERY controller in the same delay compensation (delay_compensation.hpp).
 // One plant condition per process: the MPC's CasADi calls are serialised inside a process (thread
 // safety), so the M3 sweep runs conditions as parallel PROCESSES (run_phase8_m3.sh).
 
@@ -41,6 +44,7 @@
 #include <thread>
 #include <vector>
 
+#include "av_control/delay_compensation.hpp"
 #include "av_control/geometric_controllers.hpp"
 #include "av_control/mpc_controller.hpp"
 #include "av_control/tracking_sim.hpp"
@@ -206,6 +210,8 @@ struct Options
   std::string label{"default"};           // condition name written to the CSV (M3 sweep)
   PurePursuitConfig pp;                   // Phase 4 defaults unless overridden
   double stanley_k{1.0};
+  bool mpc_v1{false};                     // M1-M3 speed command (relative to the measured speed)
+  double model_delay{0.0};                // > 0: EVERY controller is delay-compensated (M3b)
 };
 
 std::vector<std::string> splitComma(const std::string & s)
@@ -219,7 +225,7 @@ std::vector<std::string> splitComma(const std::string & s)
   return out;
 }
 
-std::unique_ptr<TrackingController> makeController(const std::string & name, const Options & o)
+std::unique_ptr<TrackingController> makeBareController(const std::string & name, const Options & o)
 {
   ControlLimits lim;
   lim.wheelbase = o.plant.wheelbase;
@@ -240,9 +246,24 @@ std::unique_ptr<TrackingController> makeController(const std::string & name, con
   }
   MpcConfig c;
   c.speed_tau = tau;
+  c.absolute_setpoint = !o.mpc_v1;
   PurePursuitConfig fb;
   fb.speed_preview = preview;
   return std::make_unique<MpcController>(lim, c, fb);
+}
+
+// With a modelled delay, every controller gets the same delay compensation (fair comparison).
+std::unique_ptr<TrackingController> makeController(const std::string & name, const Options & o)
+{
+  auto bare = makeBareController(name, o);
+  if (o.model_delay <= 0.0) {
+    return bare;
+  }
+  DelayCompensationConfig dc;
+  dc.delay = o.model_delay;
+  dc.wheelbase = o.plant.wheelbase;
+  dc.speed_tau = o.model_speed_tau >= 0.0 ? o.model_speed_tau : o.plant.speed_tau;
+  return std::make_unique<DelayCompensated>(std::move(bare), dc);
 }
 
 std::string runOne(const Reference & ref, const std::string & cname, const Options & o, bool dump,
@@ -308,7 +329,8 @@ std::string runOne(const Reference & ref, const std::string & cname, const Optio
      << pct(ms, 0.5, false) << ',' << pct(ms, 0.95, false) << ',' << (ms.empty() ? 0.0 : *std::max_element(ms.begin(), ms.end()))
      << ',' << fb << ',' << L.failures << ',' << L.would_reset << ',' << L.max_start_deviation << ',';
   for (const auto & [st, n] : L.fallback_status) {os << st << ':' << n << ' ';}
-  os << ',' << o.label << ',' << o.pp.lookahead_time << ',' << o.pp.lookahead_min << ',' << o.stanley_k << '\n';
+  os << ',' << o.label << ',' << o.pp.lookahead_time << ',' << o.pp.lookahead_min << ',' << o.stanley_k
+     << ',' << (o.mpc_v1 ? 1 : 2) << ',' << o.model_delay << '\n';
   return os.str();
 }
 
@@ -346,11 +368,14 @@ int main(int argc, char ** argv)
     else if (a == "--pp-lookahead-time" && i + 1 < argc) {o.pp.lookahead_time = num();}
     else if (a == "--pp-lookahead-min" && i + 1 < argc) {o.pp.lookahead_min = num();}
     else if (a == "--stanley-k" && i + 1 < argc) {o.stanley_k = num();}
+    else if (a == "--mpc-v1") {o.mpc_v1 = true;}
+    else if (a == "--model-delay" && i + 1 < argc) {o.model_delay = num();}
     else {
       std::fprintf(stderr, "usage: %s [--seeds N] [--threads T] [--csv f] [--steer-tau s] [--delay s] "
         "[--speed-tau s] [--model-speed-tau s] [--dump scenario:seed:prefix] "
         "[--scenarios a,b] [--controllers pure_pursuit,stanley,mpc] [--label name] "
-        "[--pp-lookahead-time s] [--pp-lookahead-min m] [--stanley-k k]\n", argv[0]);
+        "[--pp-lookahead-time s] [--pp-lookahead-min m] [--stanley-k k] [--mpc-v1] [--model-delay s]\n",
+        argv[0]);
       return 2;
     }
   }
@@ -422,7 +447,7 @@ int main(int argc, char ** argv)
     "cte_rms,cte_max,cte_p95,heading_rms,lag_rms,lag_max,ahead_max,speed_err_rms,cmd_steer_rate_rms,cmd_steer_rate_max,"
     "steer_rate_rms,jerk_rms,jerk_max,ref_jerk_rms,lat_accel_max,solve_ms_median,solve_ms_p95,solve_ms_max,"
     "fallbacks,failures,would_reset,max_start_deviation,fallback_status,"
-    "condition,pp_lookahead_time,pp_lookahead_min,stanley_k\n";
+    "condition,pp_lookahead_time,pp_lookahead_min,stanley_k,mpc_version,model_delay\n";
   for (const auto & r : rows) {csv << r;}
   std::fprintf(stderr, "wrote %s (%zu rows); %d references excluded\n", o.csv.c_str(), rows.size(), excluded);
   return 0;

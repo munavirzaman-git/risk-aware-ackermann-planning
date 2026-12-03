@@ -202,8 +202,10 @@ std::optional<TrackingCommand> MpcController::compute(
   const int N = cfg_.N, nx = nx_, stride = nx_ + nu_;
   // Initial state, clamped into the bounds so that X_0 = x0 is always feasible. The acceleration
   // comes from the actuator model and the last speed command when there is one.
-  const double a_now = (cfg_.speed_tau > 0.0 && have_last_cmd_) ?
-    (last_speed_cmd_ - s.v) / cfg_.speed_tau : s.accel;
+  // v1: reconstructed from the last command and the measured speed (needs the lag model to be right);
+  // v2: the acceleration last commanded.
+  const double a_now = cfg_.absolute_setpoint ? (have_last_cmd_ ? last_accel_cmd_ : s.accel) :
+    ((cfg_.speed_tau > 0.0 && have_last_cmd_) ? (last_speed_cmd_ - s.v) / cfg_.speed_tau : s.accel);
   std::vector<double> x0 = {s.x, s.y, s.yaw,
     std::clamp(s.v, 0.0, lim_.max_speed),
     std::clamp(s.steer, -lim_.max_steer, lim_.max_steer),
@@ -257,6 +259,7 @@ std::optional<TrackingCommand> MpcController::compute(
     c->solve_ms = ms;
     c->iterations = iters;
     last_speed_cmd_ = c->speed;
+    last_accel_cmd_ = c->accel;
     have_last_cmd_ = true;
     return c;
   }
@@ -283,8 +286,17 @@ std::optional<TrackingCommand> MpcController::compute(
   TrackingCommand c;
   c.steer = std::clamp(at(cfg_.control_period, 4), -lim_.max_steer, lim_.max_steer);
   c.accel = at(cfg_.control_period, 5);
-  c.speed = std::max(0.0, at(cfg_.control_period, 3) + cfg_.speed_tau * c.accel);
+  if (cfg_.absolute_setpoint) {
+    const double a0 = x0[5], a1 = c.accel;
+    const double u_prev = have_last_cmd_ ? last_speed_cmd_ : s.v;
+    const double u = u_prev + cfg_.control_period * 0.5 * (a0 + a1) + cfg_.speed_tau * (a1 - a0);
+    c.speed = std::clamp(u, std::max(0.0, s.v - cfg_.setpoint_band),
+        std::min(lim_.max_speed, s.v + cfg_.setpoint_band));
+  } else {
+    c.speed = std::max(0.0, at(cfg_.control_period, 3) + cfg_.speed_tau * c.accel);
+  }
   last_speed_cmd_ = c.speed;
+  last_accel_cmd_ = c.accel;
   have_last_cmd_ = true;
   if (const auto p = projectOnReference(ref, s.x, s.y)) {
     c.cross_track = p->cross_track;

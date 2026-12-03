@@ -25,7 +25,8 @@ endif()
 
 # Controller library: no ROS dependency. Pure Pursuit, Stanley, common interface, tracking simulator.
 add_library(${PROJECT_NAME} SHARED
-  src/pure_pursuit.cpp src/tracking.cpp src/geometric_controllers.cpp src/tracking_sim.cpp)
+  src/pure_pursuit.cpp src/tracking.cpp src/geometric_controllers.cpp src/tracking_sim.cpp
+  src/delay_compensation.cpp)
 target_include_directories(${PROJECT_NAME} PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
@@ -59,6 +60,7 @@ target_link_libraries(tracking_benchmark ${PROJECT_NAME}_mpc av_local_planning::
 set_target_properties(tracking_benchmark PROPERTIES INSTALL_RPATH_USE_LINK_PATH TRUE)
 install(TARGETS tracking_benchmark DESTINATION lib/${PROJECT_NAME})
 install(PROGRAMS scripts/analyze_tracking.py scripts/plot_tracking_case.py scripts/analyze_m3.py
+  scripts/analyze_m3b.py
   scripts/run_phase8_m3.sh DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})

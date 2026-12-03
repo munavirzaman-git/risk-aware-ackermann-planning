@@ -596,3 +596,44 @@ speed lag or delay hurts the MPC MORE than the geometric controllers (delay 0.05
 so any unmodelled lag or delay divides the achieved acceleration (untold lag: ~Ts/tau); PP/Stanley
 command the plan's speed directly, so lag only delays them. Steering: the MPC assumes the commanded
 steering angle is already applied.
+
+## Phase 8 M3b — MPC v2: absolute speed setpoint + delay compensation (cclab, 2026-12-03)
+
+Design step motivated by M3 (docs/phase8_tracking_design.md, "M3b"): (1) the MPC builds its speed
+command from its previous command, u_k = u_{k-1} + Ts (a0 + a1)/2 + tau (a1 - a0), not from the
+measured speed (v1 divided the achieved acceleration under any unmodelled lag/delay); (2) delay
+compensation as a wrapper for ANY controller (state predicted over the delay by replaying the commands
+in flight; prediction vs plant 2e-13 m). Weights, horizon, constraints unchanged. 17 conditions, same
+240 references, 1376 s. v1 stays the M3 record (--mpc-v1). Consistency: Pure Pursuit and Stanley
+reproduce the matching M3 conditions bit for bit (0 of 43,680 fields differ); only the MPC changed.
+Raw and summaries: docs/results/phase8_m3b/.
+
+References with would-be planner resets (of 240), PP / ST / MPC v2 / MPC v1:
+speed lag untold 0.15/0.3/0.5: 106/99/1/223, 179/174/46/232, 207/206/78/236; delay untold
+0.05/0.1/0.15: 6/1/0/174, 60/59/0/217, 102/104/3/223; delay told (all compensated) 0.05/0.1/0.15:
+6/0/0, 6/0/0, 6/0/1; combined delay untold 64/62/139/163; combined delay told 8/4/2; steering lag
+0.1/0.2: 3/0/0/0, 2/0/0/0. MPC v2 fallbacks 0 in all conditions.
+
+Medians PP / ST / MPC v2 (MPC v1):
+| condition | cross-track max, turning [m] | lag RMS [m] | max ahead, worst [m] | jerk RMS |
+|---|---|---|---|---|
+| lag 0.3 told | 0.176 / 0.010 / 0.0045 (0.0045) | 0.073 / 0.046 / 0.0034 (0.013) | 0.86 / 0.85 / 0.61 (0.64) | 0.46 / 0.46 / 0.34 (0.34) |
+| lag 0.3 untold | 0.177 / 0.013 / 0.0051 (0.087) | 0.59 / 0.59 / 0.054 (3.36) | 3.48 / 3.48 / 1.26 (31.7) | 0.28 / 0.28 / 0.35 (0.16) |
+| delay 0.1 untold | 0.131 / 0.048 / 0.018 (0.036) | 0.18 / 0.18 / 0.020 (0.77) | 1.10 / 1.10 / 0.44 (17.3) | 0.35 / 0.35 / 0.36 (0.37) |
+| delay 0.15 untold | 0.107 / 0.072 / 0.287 (0.304) | 0.28 / 0.28 / 0.032 (1.34) | 1.70 / 1.70 / 0.69 (25.2) | 0.35 / 0.35 / 0.39 (0.35) |
+| delay 0.15 told | 0.174 / 0.015 / 0.0072 | 0.062 / 0.036 / 0.011 | 0.20 / 0.20 / 0.66 | 0.94 / 0.94 / 0.41 |
+| combined untold | 0.086 / 0.095 / 0.533 (0.532) | 0.19 / 0.19 / 0.039 (0.071) | 1.44 / 1.44 / 1.18 (1.49) | 0.46 / 0.46 / 0.39 (0.36) |
+| combined told | 0.123 / 0.058 / 0.030 | 0.060 / 0.054 / 0.0028 | 1.31 / 1.31 / 1.11 | 0.62 / 0.62 / 0.40 |
+| steer lag 0.2 | 0.102 / 0.079 / 0.081 (0.081, MPC-ST n.s.) | 0.033 / 0.042 / 0.011 | 0.07 / 0.06 / 0.06 | 0.35 / 0.35 / 0.33 |
+--exact-only agrees in direction wherever testable (combined untold: no turning reference without a reset).
+
+Conclusions: the absolute setpoint removes the MPC's longitudinal fragility: fewest resets of all
+controllers under every untold speed lag and delay (v1: most); lag RMS 3-30x lower than v1. With the
+delay told (every controller compensated), MPC v2 is best on cross-track, lag and jerk, also in the
+combined Gazebo-like plant. Not fixed: unmodelled LATERAL dynamics. Steering lag 0.2 s: MPC = Stanley
+with 3x steering rate; untold delay 0.15 s and combined untold: lateral oscillation (steering rate
+0.19 rad/s, 139 references with resets). So the delay must be known (measured on the vehicle, M4).
+Costs: with delay told, MPC v2 worst-case ahead-of-plan 0.22-0.66 m vs Stanley 0.06-0.20 (medians ~1
+cm); where lag is untold, v2's jerk is higher than v1/PP/ST because it actually follows the plan's speed
+changes (the others stay 0.6-8 m off schedule). Delay compensation also raised PP/ST jerk at 0.15 s
+(0.94 vs 0.35): their speed preview reads further into the plan.

@@ -250,3 +250,35 @@ exact (the live planner would have replanned from the measurement); every table 
 references and with --exact-only. The MPC design is frozen as in M2 for this sweep; any change
 motivated by M3 (e.g. delay compensation) is a separate, labelled design step evaluated on the same
 sweep.
+
+## M3b — MPC v2: absolute speed setpoint and delay compensation (a design step motivated by M3)
+
+M3 found the M1-M2 MPC (v1) the least robust controller under unmodelled speed lag or delay, and
+traced why: v1 commands u = v_measured + τ a_plan, a speed command RELATIVE to the measured speed. Any
+lag or delay it does not know divides the acceleration it actually gets (untold lag: by ≈ τ_true/T_s);
+Pure Pursuit and Stanley command the plan's speed directly, so lag only delays them. Steering: v1
+assumes the last commanded angle is already applied.
+
+v2 changes two things and nothing else (weights, horizon, constraints as in M2):
+
+1. **Absolute speed setpoint.** The command is built from the previous command, not the measurement:
+   u_k = u_{k−1} + T_s (a_0 + a_1)/2 + τ (a_1 − a_0), with a_0 the acceleration last commanded and
+   a_1 the plan's at T_s. With the actuator model right this equals v1; with it wrong, the setpoint
+   still ramps at the planned acceleration, so unmodelled dynamics delay it instead of dividing it.
+   Errors are still corrected, by replanning from the measured state. Guard: |u − v| ≤ 3 m/s.
+2. **Delay compensation** (delay_compensation.hpp), a wrapper for ANY controller: the commands issued
+   during the last d seconds are already in flight and determine the vehicle until t + d, so the state
+   at t + d is predicted by replaying them through the actuator model (rate-limited steering, slewed
+   setpoint, optional speed lag), and the inner controller computes the command for t + d. Steering
+   angle and setpoint are not measured on the Gazebo vehicle, so they are estimated by running the
+   same model on the issued commands. When the delay is told, every controller gets the same wrapper.
+
+Unit tests: prediction vs the plant 2e-13 m (exact); untold 0.3 s speed lag on the speed profile: max
+lag v1 18.8 m, v2 0.51 m; 0.1 s delay offset step: overshoot 0.39 m uncompensated, 0.05 m compensated
+(same as without delay). Nominal speed profile (lag told): max lag 0.106 → 0.056 m.
+
+Sweep: run_phase8_m3.sh ... m3b (17 conditions, same references and seeds): the M3 plants with MPC v2,
+plus "told" delay rows where every controller is delay-compensated. Consistency check: in every row
+that matches an M3 condition, Pure Pursuit and Stanley must reproduce M3 bit for bit (only the MPC
+changed). analyze_m3b.py reports v2 against Stanley, Pure Pursuit and v1 (Holm over all tests). The
+M3 record stays as it is: v1 is reproducible with --mpc-v1 (SET m3).

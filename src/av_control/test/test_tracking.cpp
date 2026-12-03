@@ -6,6 +6,7 @@
 #include <memory>
 #include <vector>
 
+#include "av_control/delay_compensation.hpp"
 #include "av_control/geometric_controllers.hpp"
 #include "av_control/mpc_controller.hpp"
 #include "av_control/tracking_sim.hpp"
@@ -484,4 +485,138 @@ TEST(TrackingSim, PlanSequenceSwitchesPlansAndCountsResets)
   EXPECT_NEAR(log.max_start_deviation, 1.0, 0.02);
   EXPECT_NEAR(log.ref_y[static_cast<std::size_t>(1.5 * cfg.rate_hz)], 0.0, 1e-12);
   EXPECT_NEAR(log.ref_y[static_cast<std::size_t>(2.2 * cfg.rate_hz)], 1.0, 1e-12);
+}
+
+// ---- M3b: delay compensation and MPC v2 --------------------------------------------------------
+
+namespace
+{
+// Commands that exercise steering and speed: a slow steering sine and a speed ramp up and down.
+class ScriptedController : public TrackingController
+{
+public:
+  std::optional<TrackingCommand> compute(const TrackState & s, double, const std::vector<RefPoint> &) override
+  {
+    TrackingCommand c;
+    c.steer = 0.2 * std::sin(0.8 * s.stamp);
+    c.speed = 8.0 + 3.0 * std::sin(0.5 * s.stamp);
+    return c;
+  }
+  std::string name() const override {return "scripted";}
+};
+
+DelayCompensationConfig dcCfg(double delay, double speed_tau)
+{
+  DelayCompensationConfig c;
+  c.delay = delay;
+  c.wheelbase = kL;
+  c.speed_tau = speed_tau;
+  return c;
+}
+}  // namespace
+
+TEST(DelayCompensation, ZeroDelayForwardsUnchanged)
+{
+  const auto ref = circle(30.0, 8.0, 12.0);
+  DelayCompensated dc(std::make_unique<StanleyController>(limits()), dcCfg(0.0, 0.0));
+  StanleyController st(limits());
+  TrackState s;
+  s.y = 0.3;
+  s.yaw = 0.05;
+  s.v = 8.0;
+  EXPECT_DOUBLE_EQ(dc.compute(s, 0.0, ref)->steer, st.compute(s, 0.0, ref)->steer);
+}
+
+// The prediction for t + d must equal what the plant actually does by t + d: the commands in flight
+// fully determine it. Checked with and without a speed lag.
+TEST(DelayCompensation, PredictsThePlantExactly)
+{
+  for (double speed_tau : {0.0, 0.3}) {
+    PlantConfig pc = plantCfg();
+    pc.delay = 0.1;
+    pc.speed_tau = speed_tau;
+    PlantState init;
+    init.v = 8.0;
+    Plant plant(pc, init);
+    DelayCompensated dc(std::make_unique<ScriptedController>(), dcCfg(0.1, speed_tau));
+    const std::vector<RefPoint> ref = straight(8.0, 30.0);
+    const double Ts = 0.05;
+    std::vector<TrackState> pred;
+    std::vector<PlantState> truth;
+    double last_steer = 0.0;
+    for (int i = 0; i < 200; ++i) {
+      const PlantState & p = plant.state();
+      truth.push_back(p);
+      TrackState s;
+      s.stamp = i * Ts;
+      s.x = p.x;
+      s.y = p.y;
+      s.yaw = p.yaw;
+      s.v = p.v;
+      s.steer = last_steer;
+      const auto c = dc.compute(s, s.stamp, ref);
+      ASSERT_TRUE(c);
+      pred.push_back(dc.lastPrediction());
+      last_steer = c->steer;
+      plant.step(c->steer, c->speed, Ts);
+    }
+    double max_pos = 0.0, max_v = 0.0;
+    for (std::size_t i = 10; i + 2 < truth.size(); ++i) {   // prediction at i is for i + 2 (0.1 s)
+      max_pos = std::max(max_pos, std::hypot(pred[i].x - truth[i + 2].x, pred[i].y - truth[i + 2].y));
+      max_v = std::max(max_v, std::abs(pred[i].v - truth[i + 2].v));
+    }
+    std::printf("[ delay comp ] speed_tau %.1f: max prediction error %.2e m, %.2e m/s\n", speed_tau, max_pos, max_v);
+    EXPECT_LT(max_pos, 1e-3);
+    EXPECT_LT(max_v, 1e-3);
+  }
+}
+
+// MPC v2 vs v1 with a speed lag the controller is NOT told (0.3 s), on the speed profile: v1's command
+// is relative to the measured speed, so the achieved acceleration is divided by ~tau / Ts; v2 stays on
+// schedule within a bound.
+TEST(MpcV2, UntoldSpeedLagDoesNotRunAway)
+{
+  const auto ref = speedProfile(5.0, accelUpDown, 15.0);
+  PlantState init;
+  init.v = 5.0;
+  TrackingRunConfig cfg;
+  cfg.duration = 10.0;
+  cfg.plant = plantCfg();   // speed_tau 0.3 in the plant
+  double lag[2];
+  for (int v2 = 0; v2 < 2; ++v2) {
+    MpcConfig mc;            // speed_tau 0 in the model: NOT told
+    mc.absolute_setpoint = v2 == 1;
+    MpcController mpc(limits(), mc);
+    const auto log = runTracking(mpc, ref, init, cfg);
+    lag[v2] = maxAbsFrom(log.t, log.lag_error, 0.0);
+  }
+  std::printf("[ mpc ] untold 0.3 s speed lag, max |lag|: v1 %.3f m, v2 %.3f m\n", lag[0], lag[1]);
+  EXPECT_LT(lag[1], 0.6);
+  EXPECT_LT(lag[1], lag[0]);
+}
+
+// 0.1 s delay, offset step: MPC v2 with delay compensation converges without large overshoot.
+TEST(MpcV2, DelayCompensatedOffsetStep)
+{
+  const auto ref = straight(10.0, 15.0);
+  PlantState init;
+  init.y = 1.0;
+  init.v = 10.0;
+  TrackingRunConfig cfg;
+  cfg.duration = 10.0;
+  cfg.plant = plantCfg();
+  cfg.plant.speed_tau = 0.0;
+  cfg.plant.delay = 0.1;
+  DelayCompensated dc(std::make_unique<MpcController>(limits()), dcCfg(0.1, 0.0));
+  const auto log = runTracking(dc, ref, init, cfg);
+  MpcController raw(limits());
+  const auto log_raw = runTracking(raw, ref, init, cfg);
+  double over = 0.0, over_raw = 0.0;
+  for (double e : log.cross_track) {over = std::max(over, -e);}
+  for (double e : log_raw.cross_track) {over_raw = std::max(over_raw, -e);}
+  const double final_e = maxAbsFrom(log.t, log.cross_track, 8.0);
+  std::printf("[ mpc v2 ] delay 0.1 offset step: overshoot %.3f m compensated, %.3f m not; |e| after 8 s %.4f m\n",
+    over, over_raw, final_e);
+  EXPECT_LT(final_e, 0.05);
+  EXPECT_LT(over, 0.3);
 }

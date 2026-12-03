@@ -59,6 +59,15 @@ struct MpcConfig
   double dt{0.1};
   double control_period{0.05};   // [s] the command is the plan at t = control_period
   double speed_tau{0.0};         // [s] actuator lag model (see above); 0 = none
+  // v2 (M3b): build the speed command from the PREVIOUS COMMAND, not from the measured speed:
+  //   u_k = u_{k-1} + Ts (a_0 + a_1) / 2 + speed_tau (a_1 - a_0)
+  // (a_0, a_1: planned acceleration now and at Ts; a_0 = the acceleration last commanded). In v1
+  // (u = v_measured + speed_tau a) any unmodelled lag or delay DIVIDED the achieved acceleration
+  // (untold lag: by ~speed_tau_true / Ts): M3 found the MPC the least robust controller. v2 keeps the
+  // command an absolute setpoint ramp, so unmodelled dynamics only delay it. Position / speed errors
+  // are still corrected, by replanning from the measured state. Guard: |u - v_measured| <= band.
+  bool absolute_setpoint{true};  // false = v1 (M1-M3 results)
+  double setpoint_band{3.0};     // [m/s]
   double w_lat{10.0}, w_lon{2.0}, w_yaw{5.0}, w_v{1.0};
   double w_accel_ff{1.0}, w_steer_ff{10.0};
   double w_steer_rate{0.5}, w_jerk{0.01};
@@ -113,6 +122,7 @@ private:
   int fallbacks_{0}, solves_{0};
   bool have_last_cmd_{false};
   double last_speed_cmd_{0.0};
+  double last_accel_cmd_{0.0};
 };
 
 }  // namespace av_control

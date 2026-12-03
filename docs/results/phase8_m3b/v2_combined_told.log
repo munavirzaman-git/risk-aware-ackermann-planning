@@ -1,0 +1,15 @@
+generating 240 references (4 threads)...
+tracking: 720 runs (plant steer_tau 0.100 delay 0.100 speed_tau 0.300; model speed_tau 0.300)
+  60 / 720
+  120 / 720
+  180 / 720
+  240 / 720
+  300 / 720
+  360 / 720
+  420 / 720
+  480 / 720
+  540 / 720
+  600 / 720
+  660 / 720
+  720 / 720
+wrote docs/results/phase8_m3b/v2_combined_told.csv (720 rows); 0 references excluded
