@@ -1,0 +1,6 @@
+road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc,cmd_jerk_max,cmd_jerk_rms,truth_jerk_max,truth_jerk_rms,refined_frac,emergency_cycles,controller,track_cte_rms,track_cte_max,lag_rms,ahead_max
+curve_speed_3,reached end of road,32.58,401.00,14.772,14.911,0.1340,0.3597,0.2480,nan,0,0,inf,inf,1.642,0.3998,4.804,0.9456,0.000,0,mpc_safety,0.1340,0.3597,0.0770,0.1285
+blocked_lane_3,reached end of road,46.32,511.00,12.009,12.067,0.0782,0.1881,0.1521,0.603,0,0,inf,inf,1.623,0.2708,5.145,0.7286,0.000,0,mpc_safety,0.0781,0.1881,0.1186,0.1151
+slow_lead_free_1,reached end of road,50.90,611.00,13.017,13.077,0.0949,0.2914,0.1886,1.524,0,0,42.399,108.852,1.731,0.2714,4.805,0.7353,0.000,0,mpc_safety,0.0949,0.2914,0.1185,0.1271
+cut_in_2,reached end of road,60.78,611.00,10.015,12.098,0.0937,0.2834,0.1773,3.320,0,0,3.477,9.358,7.176,1.2366,8.746,1.3785,0.000,0,mpc_safety,0.0935,0.2834,0.1200,0.1292
+hard_brake_1,reached end of road,72.70,611.00,12.050,12.095,0.0896,0.2877,0.1815,1.202,0,0,14.518,2.758,3.304,0.7490,5.464,1.0707,0.000,0,mpc_safety,0.0854,0.2877,0.1124,0.0920

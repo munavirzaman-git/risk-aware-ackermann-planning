@@ -1,0 +1,2 @@
+road,reason,duration_s,distance_m,final_speed,max_speed,cte_rms,cte_max,cte_p95,min_clearance,collision_samples,fallbacks,min_gap,min_ttc,cmd_jerk_max,cmd_jerk_rms,truth_jerk_max,truth_jerk_rms,refined_frac,emergency_cycles,controller,track_cte_rms,track_cte_max,lag_rms,ahead_max
+cut_in_2,reached end of road,60.78,611.00,10.015,12.098,0.0936,0.2835,0.1773,3.320,0,0,3.477,9.115,7.176,1.2367,8.575,1.3840,0.000,0,mpc_safety,0.0935,0.2835,0.1199,0.1293

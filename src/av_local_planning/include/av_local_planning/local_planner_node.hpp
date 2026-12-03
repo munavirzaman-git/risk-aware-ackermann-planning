@@ -33,6 +33,7 @@
 #include "av_core/vehicle_params.hpp"
 #include "av_interfaces/msg/predicted_objects.hpp"
 #include "av_interfaces/msg/trajectory.hpp"
+#include "av_local_planning/fallback.hpp"
 #include "av_local_planning/frenet_planner.hpp"
 #include "av_local_planning/road.hpp"
 #include "nav_msgs/msg/odometry.hpp"
@@ -309,28 +310,20 @@ private:
     }
   }
 
-  // Braking along the last good path (or in place if there is none).
+  // Braking along the part of the last good path ahead of the vehicle, straight beyond it
+  // (fallback.hpp; Phase 9 M3 fix of the original, which reused samples already passed).
   void publishFallback(const av_core::CartesianState & meas, const rclcpp::Time & now)
   {
-    std::vector<TrajPoint> pts;
-    std::vector<TrajPoint> path = prev_;
-    if (path.empty()) {
-      path.push_back(TrajPoint{0.0, meas.x, meas.y, meas.theta, 0.0, 0.0, 0.0, 0.0, 0.0});
+    publishTrajectory(fallbackBrakeTrajectory(meas, prev_, fallback_decel_, cfg_.dt), now, "fallback_brake");
+    // The vehicle now brakes away from the last plan's timing: the next successful plan must start from
+    // the MEASURED state. The start-from-plan test above checks only lateral offset and heading, so
+    // without this the planner restarted from where the old plan said the car would be (up to ~1 m
+    // ahead of the braking car: Phase 9 M3c, vetoed by the validator's consistency check).
+    // prev_ itself is kept: further fallbacks still brake along its path.
+    if (prev_stamp_) {
+      prev_stamp_.reset();
+      RCLCPP_WARN(get_logger(), "fallback: the next plan starts from the measured state");
     }
-    double v = meas.v, t = 0.0, s_acc = 0.0;
-    std::size_t i = 0;
-    pts.push_back(TrajPoint{0.0, meas.x, meas.y, meas.theta, v, v > 0 ? -fallback_decel_ : 0.0, 0.0, 0.0, 0.0});
-    while (v > 0.0 && i + 1 < path.size()) {
-      const double seg = std::hypot(path[i + 1].x - path[i].x, path[i + 1].y - path[i].y);
-      s_acc += seg;
-      const double v_next = std::sqrt(std::max(0.0, meas.v * meas.v - 2.0 * fallback_decel_ * s_acc));
-      t += seg / std::max(0.05, 0.5 * (v + v_next));
-      v = v_next;
-      ++i;
-      pts.push_back(TrajPoint{t, path[i].x, path[i].y, path[i].yaw, v, v > 0 ? -fallback_decel_ : 0.0,
-          path[i].kappa, 0.0, 0.0});
-    }
-    publishTrajectory(pts, now, "fallback_brake");
   }
 
   void publishTrajectory(const std::vector<TrajPoint> & pts, const rclcpp::Time & stamp, const std::string & src)

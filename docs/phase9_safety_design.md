@@ -93,3 +93,78 @@ perceived objects (Kalman estimates at planning time; map obstacles at zero velo
   car on the plan 2 s ahead. Logged: detected, and by which check.
 - **Not exercised offline**: with ideal tracking the ego state equals the plan start and all inputs are
   fresh, so the consistency and freshness checks cannot false-veto here. Gazebo (M3) covers them.
+
+## M3 — validator node and clean Gazebo runs
+
+`av_safety_monitor/trajectory_validator_node` (ROS wrapper; all logic is in `av_safety`):
+
+- subscribes to `/local_planning/trajectory`, `/localization/odom`, `/perception/predicted_objects`; reads
+  the road and map obstacles from the road-scenario parameters (`road.x/y`, `road.lanes`,
+  `road.lane_width`, `road.obstacles.*`) and the vehicle limits from `vehicle_params.yaml`;
+- validates each plan **on arrival** and forwards it to `/safety/trajectory` at once if it passes;
+- re-validates the latest forwarded plan against the current state on a **20 Hz timer** (plan ageing,
+  localization age and jumps, perception age);
+- the pose is extrapolated by its age, as in the controller (Phase 8 M4d);
+- perception is required in traffic scenarios only; the planner plans before the first perception message,
+  so a never-received perception counts as stale only after a 5 s start-up grace from the first plan;
+- on the first failure it latches the safe stop (published with its own stamp and re-published unchanged),
+  logs `SAFETY VETO (<check> check, at arrival|timer, ...)`, publishes `/safety/status`, and stops
+  forwarding planner output;
+- statistics file: plans in / forwarded, timer checks, veto (check, where, time, stop speed and length),
+  validation time, plan age on arrival.
+
+`sim.launch.py safety:=true` inserts the node and points the Phase 8 tracking controller at
+`/safety/trajectory` (new controller parameter `trajectory_topic`). `run_phase9_validation.sh` repeats the
+Phase 8 M4 scenarios (MPC v2, pose-age compensation) with the validator on. The validator statistics are
+frozen before shutdown, because a validator that outlives the planner during shutdown would correctly
+veto the stale plan.
+
+The fault injector (F1–F7) and the fault campaign are M4.
+
+### M3 first run (cclab): the validator found a planner bug
+
+5 clean Gazebo runs, MPC: 0 vetoes in four; one veto in `cut_in_2`, 4.0 s (wall clock) **after** the
+monitor's end-of-road line, while the car drove past the end of the mapped road and the planner failed
+("no kinematically feasible candidate"). The vetoed plan was the planner's `fallback_brake`, which
+moved 0.16 m in its first step where its speed implied 0.90 m (limits check, positions vs speeds).
+
+Cause: `publishFallback` started at the measured position but took every later point, and the timing of
+every step, from the previous plan's samples, including those the vehicle had already passed (a plan
+starts behind the vehicle by up to one planning cycle). After several failures in a row the fallback could
+even point backwards. This had never been visible: in Phase 4–8 runs the planner did not fail during a run,
+and nothing checked the fallback's internal consistency. Fix: `fallback.hpp` (`fallbackBrakeTrajectory`):
+only the path ahead of the vehicle, positions from the braking distance `v t − d t²/2` along it, samples
+every 0.1 s, straight beyond the path; 4 unit tests (`test_fallback`).
+
+The run script now separates vetoes and planner failures **during** a run (before the monitor's
+end-of-road line) from those after it.
+
+Also from the first run: validation took 1.5–2.1 ms median, 4.1 ms max per plan (prediction: < 1 ms). Most
+of it was the road check projecting every footprint corner onto the whole road (~600 segments). The
+projection now searches ±150 segments around the previous corner's segment; the M2 replay output is
+bit-identical before and after (3 seeds, 5280 plans and 5209 corrupted plans, sandbox).
+
+### M3b rerun: invalid (two copies of the script ran at once)
+
+The M3b command was started twice; two simulations shared one ROS graph and killed each other's Gazebo
+(`pkill gz sim`): doubled plan counts (1128, 1330), a 449 m cross-track error, 137 collision samples. None of
+its numbers are used. One finding from it was still checked: the fixed fallback joined the old path at its
+first point ahead of the vehicle, so a small lateral offset became a sharp heading at the start (vetoed by
+the consistency check, 0.28 rad). The fallback now keeps the measured heading at its first sample and joins
+the old path at least 2 m ahead (test `LateralOffsetGivesNoHeadingKink`). The run script now refuses to
+start while another copy or a Gazebo instance of this user is running.
+
+### M3c (cclab, one run at a time): 0 vetoes during all 5 runs
+
+`run_phase9_validation.sh`, TAG phase9_m3c, MPC: 0 vetoes and 0 planner failures during the runs; tracking
+and clearances equal the first run to the reported digits (e.g. curve_speed_3 cross-track RMS 0.134 m,
+blocked_lane_3 min clearance 0.60 m). Validation 0.87–0.95 ms median, ≤ 2.45 ms max per plan (first run,
+whole-road search: 1.5–2.1 ms median). Plans reach the validator 1–2 ms after their stamp (median), except
+hard_brake_1: 10 ms median, 51 ms max (also 57 ms in the first run; the plans still passed).
+
+After the end of the road, `cut_in_2` was again vetoed (consistency: vehicle 1.06 m from a plan). The fixed
+fallback was not the cause; the plan after it was: the planner's start-from-plan test checks only lateral
+offset and heading, so once planning succeeded again it restarted from where the plan from BEFORE the
+failure said the car would be, while the car had been braking (≈ 1 m behind). Fix: after a fallback the
+next plan starts from the measured state (`prev_stamp_` cleared, path kept for further fallbacks). The
+validator's 1 m distance check covers the longitudinal gap the planner's own reset test does not.

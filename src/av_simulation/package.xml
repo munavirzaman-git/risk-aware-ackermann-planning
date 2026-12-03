@@ -15,6 +15,7 @@
   <exec_depend>av_global_planning</exec_depend>
   <exec_depend>av_local_planning</exec_depend>
   <exec_depend>av_control</exec_depend>
+  <exec_depend>av_safety_monitor</exec_depend>
   <exec_depend>av_perception_sim</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>tf2_ros</exec_depend>

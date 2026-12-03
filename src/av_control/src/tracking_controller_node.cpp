@@ -60,6 +60,8 @@ public:
     stale_margin_ = declare_parameter("stale_margin", 0.3);
     stats_file_ = declare_parameter("stats_file", std::string(""));
     pose_age_comp_ = declare_parameter("pose_age_compensation", false);
+    // Phase 9: /safety/trajectory when the trajectory validator sits between planner and controller
+    traj_topic_ = declare_parameter("trajectory_topic", std::string("/local_planning/trajectory"));
     // Same speed knowledge for every controller (as in the benchmark): the geometric controllers read the
     // speed profile Ts + tau ahead; the MPC uses the actuator model and commands its plan at Ts.
     const double preview = model_tau + 1.0 / rate;
@@ -105,13 +107,13 @@ public:
     } else {
       ctrl_ = std::move(ctrl);
     }
-    RCLCPP_INFO(get_logger(), "tracking controller: %s at %.0f Hz (model speed_tau %.3f s, delay %.3f s)%s",
-      name_.c_str(), rate, model_tau, model_delay, mpc_ ? " [MPC v2]" : "");
+    RCLCPP_INFO(get_logger(), "tracking controller: %s at %.0f Hz (model speed_tau %.3f s, delay %.3f s)%s, following %s",
+      name_.c_str(), rate, model_tau, model_delay, mpc_ ? " [MPC v2]" : "", traj_topic_.c_str());
 
     cmd_pub_ = create_publisher<ackermann_msgs::msg::AckermannDriveStamped>("/control/ackermann_cmd", 10);
     cte_pub_ = create_publisher<std_msgs::msg::Float64>("/control/cross_track_error", 10);
     traj_sub_ = create_subscription<av_interfaces::msg::Trajectory>(
-      "/local_planning/trajectory", rclcpp::QoS(10),
+      traj_topic_, rclcpp::QoS(10),
       [this](av_interfaces::msg::Trajectory::ConstSharedPtr m) {
         std::lock_guard<std::mutex> lk(mutex_);
         traj_ = *m;
@@ -243,7 +245,7 @@ private:
   MpcController * mpc_{nullptr};
   double stale_margin_{0.3};
   double period_ms_{50.0};
-  std::string stats_file_;
+  std::string stats_file_, traj_topic_;
   double last_steer_{0.0}, last_accel_{0.0};
   long commands_{0}, stops_{0}, fallbacks_{0}, overruns_{0};
   double callback_ms_max_{0.0};

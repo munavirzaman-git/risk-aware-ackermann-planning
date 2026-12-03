@@ -211,6 +211,15 @@ def generate_launch_description():
                     parameters=[vehicle_params, road_file, sim_time, {'refine_mode': refine}, planner_extra]
                     + planner_files))
             controller = LaunchConfiguration('controller').perform(context)
+            safety = LaunchConfiguration('safety').perform(context) == 'true'
+            if safety:   # Phase 9: independent trajectory validator between planner and controller
+                if controller == 'pure_pursuit_node':
+                    raise RuntimeError('safety:=true needs a Phase 8 controller (pure_pursuit | stanley | mpc)')
+                actions.append(Node(
+                    package='av_safety_monitor', executable='trajectory_validator_node', output='screen',
+                    parameters=[vehicle_params, road_file, sim_time, {
+                        'safety.require_perception': bool(road.get('traffic')),
+                        'safety.stats_file': LaunchConfiguration('safety_stats').perform(context)}]))
             if controller == 'pure_pursuit_node':   # Phase 4 node (default; Phases 4-7)
                 actions.append(Node(
                     package='av_control', executable='pure_pursuit_node', output='screen',
@@ -224,7 +233,8 @@ def generate_launch_description():
                         'model_speed_tau': float(LaunchConfiguration('model_speed_tau').perform(context)),
                         'model_delay': float(LaunchConfiguration('model_delay').perform(context)),
                         'pose_age_compensation':
-                            LaunchConfiguration('pose_age_compensation').perform(context) == 'true'}]))
+                            LaunchConfiguration('pose_age_compensation').perform(context) == 'true',
+                        'trajectory_topic': '/safety/trajectory' if safety else '/local_planning/trajectory'}]))
             if road.get('traffic'):
                 actions.append(Node(
                     package='av_perception_sim', executable='traffic_node', output='screen',
@@ -323,6 +333,10 @@ def generate_launch_description():
                               description='Phase 8: extrapolate the pose to now (M4c)'),
         DeclareLaunchArgument('model_delay', default_value='0.0',
                               description='Phase 8: delay compensation (identified: 0)'),
+        DeclareLaunchArgument('safety', default_value='false',
+                              description='Phase 9: trajectory validator between planner and controller'),
+        DeclareLaunchArgument('safety_stats', default_value='',
+                              description='Phase 9 validator: statistics file'),
         DeclareLaunchArgument('refine', default_value='off',
                               description="trajectory refinement: off | triggered | always"),
         DeclareLaunchArgument('road_scenario', default_value='',

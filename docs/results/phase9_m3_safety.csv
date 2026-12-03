@@ -1,0 +1,6 @@
+road,controller,planner_resets,plans_in,forwarded,timer_checks,vetoed,veto_check,veto_where,veto_time,stop_v0,stop_length,validate_ms_median,validate_ms_p99,validate_ms_max,plan_in_age_ms_median,plan_in_age_ms_max,controller_stops
+curve_speed_3,mpc,0,371,371,741,0,none,none,0,0,0,1.54879,2.28588,2.64936,1,3,2
+blocked_lane_3,mpc,0,512,512,1022,0,none,none,0,0,0,1.76177,2.64644,3.21408,2,4,2
+slow_lead_free_1,mpc,0,551,551,1100,0,none,none,0,0,0,2.04206,3.31015,3.76914,2,3,2
+cut_in_2,mpc,0,650,647,1294,1,limits,arrival,64.802,9.02777,7.31064,2.04285,3.07015,3.7661,2,5,2
+hard_brake_1,mpc,0,770,770,1539,0,none,none,0,0,0,2.05849,3.1722,4.10478,10,57,2

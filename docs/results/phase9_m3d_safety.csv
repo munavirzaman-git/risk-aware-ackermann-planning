@@ -1,0 +1,2 @@
+road,controller,planner_resets,planner_failures_in_run,plans_in,forwarded,timer_checks,vetoed,veto_in_run,veto_check,veto_where,veto_time,stop_v0,stop_length,validate_ms_median,validate_ms_p99,validate_ms_max,plan_in_age_ms_median,plan_in_age_ms_max,controller_stops
+cut_in_2,mpc,0,0,649,649,1297,0,0,none,none,0,0,0,0.896976,1.43998,1.57421,2,5,2

@@ -740,3 +740,11 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
 - Jerk max 30.0 m/s^3 in cut_in / hard_brake (planned emergency stops); validator limit 35: margin is the 5 m/s^3 tolerance only.
 - Detection: 11 corruptions, every 10th clean plan, 100% detected each; by the intended check 100% except drift_off_road 93.5% (limits 6.5%).
 - Offline, consistency and freshness cannot false-veto (ideal tracking, fresh inputs): tested in Gazebo (M3).
+
+## Phase 9 M3 — validator node in Gazebo, clean runs (2026-12-03, cclab)
+- trajectory_validator_node (av_safety_monitor) between planner and MPC (sim.launch.py safety:=true); run_phase9_validation.sh, 5 scenarios.
+- M3 (first run): 0 vetoes in 4 runs; cut_in_2 vetoed 4.0 s AFTER the end of the road: planner fallback_brake plan malformed (first step 0.16 m where its speed implied 0.90 m). Planner bug, fixed (fallback.hpp, 5 tests). Validation 1.5-2.1 ms median.
+- M3b: INVALID (script started twice; two simulations in one ROS graph). Results deleted, not used.
+- M3c: 0 vetoes and 0 planner failures during all 5 runs; tracking equal to M3. Validation 0.87-0.95 ms median, max 2.45 ms (road check now searches nearby road segments only; M2 replay output byte-for-byte identical). After the end of the road, cut_in_2 vetoed again (consistency, 1.06 m): the planner restarted from a stale pre-failure plan. Fixed: the next plan starts from the measured state.
+- M3d (cut_in_2 rerun): 0 vetoes during and after the run; fallback and measured-state restart logged as expected.
+- hard_brake_1: plans reach the validator 10 ms after their stamp (median), max 51-57 ms; all passed.

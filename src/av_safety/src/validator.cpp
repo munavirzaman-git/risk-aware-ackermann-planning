@@ -81,7 +81,8 @@ Box footprint(const Vehicle & veh, double x, double y, double yaw, double inflat
   return b;
 }
 
-RoadProjection projectOnRoad(const Road & road, double x, double y)
+RoadProjection projectOnRoad(const Road & road, double x, double y, const std::size_t * hint,
+  std::size_t window)
 {
   RoadProjection out;
   if (!road.valid()) {
@@ -89,7 +90,12 @@ RoadProjection projectOnRoad(const Road & road, double x, double y)
   }
   double best = std::numeric_limits<double>::infinity();
   const std::size_t n = road.centre.size();
-  for (std::size_t i = 0; i + 1 < n; ++i) {
+  std::size_t lo = 0, hi = n - 1;   // segments [lo, hi)
+  if (hint) {
+    lo = *hint > window ? *hint - window : 0;
+    hi = std::min(n - 1, *hint + window + 1);
+  }
+  for (std::size_t i = lo; i < hi; ++i) {
     const auto & p = road.centre[i];
     const auto & q = road.centre[i + 1];
     const double dx = q.x - p.x, dy = q.y - p.y;
@@ -106,6 +112,7 @@ RoadProjection projectOnRoad(const Road & road, double x, double y)
       const double l = std::sqrt(l2);
       out.offset = (dx * (y - p.y) - dy * (x - p.x)) / l;   // signed, left positive
       out.inside = !((i == 0 && u_raw < 0.0) || (i + 2 == n && u_raw > 1.0));
+      out.segment = i;
     }
   }
   return out;
@@ -231,16 +238,23 @@ Verdict checkRoad(const Input & in, const Config & cfg)
     return Verdict{};   // no map: not checked
   }
   const double tau0 = std::max(0.0, in.now - in.plan_stamp);
+  bool have_hint = false;
+  std::size_t hint = 0;
   for (const PlanPoint & p : in.plan) {
     if (p.t < tau0 - 1e-9) {
       continue;   // the past part of the plan
+    }
+    if (!have_hint) {   // one full search, then local ones around the previous projection
+      hint = projectOnRoad(in.road, p.x, p.y).segment;
+      have_hint = true;
     }
     const Box b = footprint(cfg.vehicle, p.x, p.y, p.yaw);
     for (int sx : {-1, 1}) {
       for (int sy : {-1, 1}) {
         const double cx = b.c.x + sx * b.hl * std::cos(b.yaw) - sy * b.hw * std::sin(b.yaw);
         const double cy = b.c.y + sx * b.hl * std::sin(b.yaw) + sy * b.hw * std::cos(b.yaw);
-        const RoadProjection r = projectOnRoad(in.road, cx, cy);
+        const RoadProjection r = projectOnRoad(in.road, cx, cy, &hint);
+        hint = r.segment;
         if (!r.inside) {
           continue;   // beyond the mapped road's ends: not checked
         }

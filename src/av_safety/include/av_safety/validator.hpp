@@ -64,8 +64,13 @@ struct Road
 
 // Signed lateral offset of (x, y) from the centre line (left positive), and whether the projection falls
 // within the polyline (not beyond its ends).
-struct RoadProjection {double offset{0.0}; bool inside{false};};
-RoadProjection projectOnRoad(const Road & road, double x, double y);
+// With `hint` (the segment index of a nearby earlier projection, updated on return), only segments within
+// `window` of it are searched: the road check projects ~4 corners x ~60 plan points, and a full search over
+// a 600-segment road cost ~2 ms per validation in Gazebo (Phase 9 M3). Assumes the road does not come back
+// within `window` segments of itself near the plan.
+struct RoadProjection {double offset{0.0}; bool inside{false}; std::size_t segment{0};};
+RoadProjection projectOnRoad(const Road & road, double x, double y, const std::size_t * hint = nullptr,
+  std::size_t window = 150);
 
 struct Input
 {

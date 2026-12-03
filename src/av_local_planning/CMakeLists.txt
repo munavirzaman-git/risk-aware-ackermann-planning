@@ -71,6 +71,8 @@ if(BUILD_TESTING)
   target_link_libraries(test_closed_loop ${PROJECT_NAME})
   ament_add_gtest(test_traffic test/test_traffic.cpp TIMEOUT 300)
   target_link_libraries(test_traffic ${PROJECT_NAME})
+  ament_add_gtest(test_fallback test/test_fallback.cpp)
+  target_link_libraries(test_fallback ${PROJECT_NAME})
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
