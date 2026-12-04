@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# Phase 10: record README media from real Gazebo runs.
+# Each clip: one scenario launched headless with two cameras following the car (chase + top-down,
+# av_description media_cameras:=true), frames saved by Gazebo, then encoded with ffmpeg into
+#   docs/media/<clip>.mp4    chase | top side by side, 2x speed (H.264)
+#   docs/media/<clip>.gif    the same, smaller, 4x speed (for the README)
+#   docs/media/<clip>.jpg    one still (top view) at STILL_AT s of the run
+# Usage:  bash tools/record_media.sh                       (all clips below, ~15-20 min)
+#         CLIPS="cut_in" bash tools/record_media.sh        (selected clips)
+# Needs ffmpeg. Frames are kept in /tmp/av_media_$USER/<clip>/ only with KEEP_FRAMES=1.
+WS=${WS:-$HOME/autonomous_vehicle_ws}
+CLIPS=${CLIPS:-"cut_in overtake hard_brake safe_stop"}
+KEEP_FRAMES=${KEEP_FRAMES:-0}
+STILL_AT=${STILL_AT:-12}
+cd "$WS" || exit 1
+command -v ffmpeg > /dev/null || { echo "ERROR: ffmpeg not found (sudo apt install ffmpeg, or a static build in ~/bin)"; exit 1; }
+exec 9> "/tmp/av_phase9_validation_${USER}.lock"   # shared with the validation scripts: one Gazebo at a time
+# (background processes below get `9>&-`: a leftover child holding the lock blocked the next run)
+flock -n 9 || { echo "ERROR: a Phase 9/10 run script of $USER is running"; exit 1; }
+if pgrep -u "$USER" -f "gz sim" > /dev/null; then echo "ERROR: a Gazebo instance of $USER is running"; exit 1; fi
+# shellcheck disable=SC1091
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+CASADI_PLUGIN=$(find "$HOME/opt" -name 'libcasadi_nlpsol_ipopt.so' -print -quit 2>/dev/null)
+METIS_LIB=$(find "$HOME/opt" -name 'libmetis.so*' -print -quit 2>/dev/null)
+export LD_LIBRARY_PATH="$(dirname "$CASADI_PLUGIN"):$(dirname "$METIS_LIB"):${LD_LIBRARY_PATH:-}"
+set -u
+SHARE=$(ros2 pkg prefix av_simulation)/share/av_simulation
+P=$(ros2 pkg prefix av_core)/share/av_core/config/vehicle_params.yaml
+TRAFFIC_ARGS="margin_policy:=risk_aware dynamic_geometry:=boxes emergency_stop:=true ca_when_braking:=true"
+FR=/tmp/av_media_$USER
+mkdir -p docs/media "$FR"
+
+clip_def() {   # clip -> "scenario_file|launch args"
+  case $1 in
+    cut_in)     echo "$SHARE/traffic_scenarios/cut_in_2.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true" ;;
+    hard_brake) echo "$SHARE/traffic_scenarios/hard_brake_1.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true" ;;
+    overtake)   echo "$SHARE/road_scenarios/blocked_lane_3.yaml|controller:=mpc safety:=true" ;;
+    safe_stop)  echo "$SHARE/road_scenarios/curve_speed_3.yaml|controller:=mpc safety:=true fault:=F1 fault_after:=12" ;;
+    *) return 1 ;;
+  esac
+}
+
+for clip in $CLIPS; do
+  def=$(clip_def "$clip") || { echo "unknown clip $clip"; continue; }
+  file=${def%%|*}; args=${def#*|}
+  out="$FR/$clip"; rm -rf "$out"; mkdir -p "$out/chase" "$out/top"
+  echo "--- $clip: $(basename "$file") $args"
+  pkill -u "$USER" -f "gz sim" 2>/dev/null; sleep 2
+  ros2 run av_simulation road_run_monitor.py --ros-args -p use_sim_time:=true -p road_file:="$file" \
+    --params-file "$P" > "$out/monitor.log" 2>&1 9>&- &
+  MON=$!
+  sleep 2
+  # shellcheck disable=SC2086
+  setsid ros2 launch av_simulation sim.launch.py road_scenario:="$file" rviz:=false gui:=false \
+    model_delay:=0.0 model_speed_tau:=0.0 pose_age_compensation:=true \
+    media_cameras:=true media_dir:="$out" $args > "$out/launch.log" 2>&1 9>&- &
+  LPID=$!
+  # Gazebo renders a camera only while something subscribes to its topic (saving frames alone does not
+  # count: first attempt saved 0 frames). A ROS bridge for the two image topics is that subscriber.
+  ros2 run ros_gz_bridge parameter_bridge \
+    /media/chase@sensor_msgs/msg/Image[gz.msgs.Image /media/top@sensor_msgs/msg/Image[gz.msgs.Image \
+    --ros-args -p use_sim_time:=true > "$out/bridge.log" 2>&1 9>&- &
+  BR=$!
+  ( sleep 25; gz topic -l 2>/dev/null | grep media > "$out/gz_topics.txt" ) 9>&- &
+  timeout 600 tail --pid="$MON" -f /dev/null || { echo "  monitor timed out"; kill -INT "$MON" 2>/dev/null; }
+  kill -INT "$BR" 2>/dev/null; sleep 1; kill -KILL "$BR" 2>/dev/null; pkill -u "$USER" -f "parameter_bridge /media" 2>/dev/null
+  sleep 2
+  kill -INT -- -"$LPID" 2>/dev/null; sleep 6; kill -KILL -- -"$LPID" 2>/dev/null
+  pkill -u "$USER" -f "gz sim" 2>/dev/null
+  grep -E "finished|collision" "$out/monitor.log" | sed -E 's/^\[INFO\] \[[0-9.]+\] \[road_run_monitor\]: /  /'
+  n_chase=$(find "$out/chase" -type f | wc -l); n_top=$(find "$out/top" -type f | wc -l)
+  echo "  frames: chase $n_chase, top $n_top"
+  if [ "$n_chase" -lt 20 ] || [ "$n_top" -lt 20 ]; then
+    echo "  WARNING: too few frames. Gazebo media topics seen: $(tr '\n' ' ' < "$out/gz_topics.txt" 2>/dev/null)"
+    echo "  logs: $out/launch.log, $out/bridge.log"; continue
+  fi
+  # Gazebo numbers frames without zero padding: renumber in natural order for ffmpeg
+  for cam in chase top; do
+    python3 - "$out/$cam" <<'PY'
+import os, re, sys
+d = sys.argv[1]
+fs = sorted(os.listdir(d), key=lambda f: [int(t) if t.isdigit() else t for t in re.split(r'(\d+)', f)])
+for i, f in enumerate(fs):
+    ext = os.path.splitext(f)[1]
+    os.rename(os.path.join(d, f), os.path.join(d, f'{i:06d}{ext}'))
+PY
+  done
+  ext=$(ls "$out/chase" | head -1); ext=${ext##*.}
+  n=$(( n_chase < n_top ? n_chase : n_top ))
+  # side by side, 10 frames per s of sim time
+  ffmpeg -loglevel error -y -framerate 10 -i "$out/chase/%06d.$ext" -framerate 10 -i "$out/top/%06d.$ext" \
+    -filter_complex "[0][1]hstack=inputs=2,setpts=0.5*PTS[v]" -map "[v]" -frames:v "$n" \
+    -r 20 -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p "docs/media/${clip}.mp4"
+  ffmpeg -loglevel error -y -framerate 10 -i "$out/chase/%06d.$ext" -framerate 10 -i "$out/top/%06d.$ext" \
+    -filter_complex "[0][1]hstack=inputs=2,setpts=0.25*PTS,fps=10,scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
+    -frames:v "$(( n / 4 ))" "docs/media/${clip}.gif"
+  still=$(( STILL_AT * 10 )); [ "$still" -ge "$n_top" ] && still=$(( n_top / 2 ))
+  ffmpeg -loglevel error -y -i "$out/top/$(printf '%06d' "$still").$ext" -q:v 3 "docs/media/${clip}.jpg"
+  echo "  wrote docs/media/${clip}.{mp4,gif,jpg}: $(du -h "docs/media/${clip}.mp4" | cut -f1), $(du -h "docs/media/${clip}.gif" | cut -f1)"
+  [ "$KEEP_FRAMES" = 1 ] || rm -rf "$out/chase" "$out/top"
+done
+echo "=== done: docs/media/"

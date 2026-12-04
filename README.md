@@ -8,6 +8,29 @@ with a safe stop**. Every number in this README comes from a logged run
 ([`docs/validation_log.md`](docs/validation_log.md)); the figures and the key-results table are generated
 from the committed raw results by [`tools/make_figures.py`](tools/make_figures.py).
 
+## See it run
+
+Real Gazebo Harmonic runs of the full stack (risk-aware planner, independent validator, MPC). Left: chase
+camera; right: top-down camera following the car; 4x speed. Full-quality videos: [`docs/media/`](docs/media/).
+Recorded with [`tools/record_media.sh`](tools/record_media.sh).
+
+**A car cuts in:** the planner keeps a risk-aware gap; the validator passes every plan.
+
+![Cut-in](docs/media/cut_in.gif)
+
+**Passing a parked car** in the ego lane (static obstacle, lane change and return).
+
+![Overtake](docs/media/overtake.gif)
+
+**The lead car brakes hard:** braking-aware prediction and a planned emergency stop.
+
+![Hard-braking lead](docs/media/hard_brake.gif)
+
+**Safe stop:** the planner freezes 12 s into the run (injected fault F1); the validator detects the stale
+plan and brakes the car along its last validated path at 6 m/s^2, on a curve.
+
+![Safe stop](docs/media/safe_stop.gif)
+
 ## Key results
 
 **1. Risk-aware margins: as collision-free as worst-case, nearly as fast as nominal.** 3 margin policies x

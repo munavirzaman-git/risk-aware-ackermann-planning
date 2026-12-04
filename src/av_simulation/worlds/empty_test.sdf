@@ -14,6 +14,14 @@
     </plugin>
     <plugin filename="gz-sim-imu-system" name="gz::sim::systems::Imu"/>
 
+    <!-- visual only (Phase 10 media): sky colour, no grid -->
+    <scene>
+      <ambient>0.45 0.45 0.45 1</ambient>
+      <background>0.62 0.76 0.90 1</background>
+      <shadows>true</shadows>
+      <grid>false</grid>
+    </scene>
+
     <light type="directional" name="sun">
       <cast_shadows>true</cast_shadows>
       <pose>0 0 50 0 0 0</pose>
@@ -32,10 +40,11 @@
           </surface>
         </collision>
         <visual name="visual">
-          <geometry><plane><normal>0 0 1</normal><size>500 500</size></plane></geometry>
+          <!-- visual only: muted grass, large enough for the 700 m roads (collision plane unchanged) -->
+          <geometry><plane><normal>0 0 1</normal><size>3000 3000</size></plane></geometry>
           <material>
-            <ambient>0.5 0.5 0.5 1</ambient>
-            <diffuse>0.5 0.5 0.5 1</diffuse>
+            <ambient>0.30 0.40 0.24 1</ambient>
+            <diffuse>0.36 0.48 0.28 1</diffuse>
           </material>
         </visual>
       </link>

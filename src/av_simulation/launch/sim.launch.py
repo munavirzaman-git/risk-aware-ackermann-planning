@@ -165,7 +165,9 @@ def generate_launch_description():
     xacro_file = PathJoinSubstitution(
         [FindPackageShare('av_description'), 'urdf', 'av_vehicle.urdf.xacro'])
     robot_description = ParameterValue(
-        Command(['xacro ', xacro_file, ' visual:=', visual]), value_type=str)
+        Command(['xacro ', xacro_file, ' visual:=', visual,
+                 ' media_cameras:=', LaunchConfiguration('media_cameras'),
+                 ' media_dir:=', LaunchConfiguration('media_dir')]), value_type=str)
     vehicle_params = PathJoinSubstitution(
         [FindPackageShare('av_core'), 'config', 'vehicle_params.yaml'])
     se_params = PathJoinSubstitution(
@@ -356,6 +358,10 @@ def generate_launch_description():
                               description='Phase 8: delay compensation (identified: 0)'),
         DeclareLaunchArgument('safety', default_value='false',
                               description='Phase 9: trajectory validator between planner and controller'),
+        DeclareLaunchArgument('media_cameras', default_value='false',
+                              description='Phase 10: chase + top-down cameras saving frames (README media)'),
+        DeclareLaunchArgument('media_dir', default_value='/tmp/av_media',
+                              description='Phase 10: where the media cameras save frames'),
         DeclareLaunchArgument('odom_timeout', default_value='0.3',
                               description='Phase 9 M4: controller stops if the pose is older (0 = off); '
                                           'normal pose age is <= 20 ms (Phase 8 M4d)'),

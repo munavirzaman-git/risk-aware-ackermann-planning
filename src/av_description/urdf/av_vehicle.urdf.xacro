@@ -11,6 +11,10 @@
   <!-- visual:=mesh  -> imported vehicle mesh (av_description/meshes/prius_hybrid, see ATTRIBUTION.md)
        visual:=primitive -> plain box and cylinders. Collision geometry is identical in both. -->
   <xacro:arg name="visual" default="mesh"/>
+  <!-- media_cameras:=true -> two cameras for README media (Phase 10): a chase view and a top-down view
+       following the car, saving frames to media_dir/{chase,top}. Visual only; nothing subscribes. -->
+  <xacro:arg name="media_cameras" default="false"/>
+  <xacro:arg name="media_dir" default="/tmp/av_media"/>
   <xacro:property name="use_mesh" value="${'$(arg visual)' == 'mesh'}"/>
   <xacro:property name="mesh_dir" value="package://av_description/meshes/prius_hybrid"/>
 
@@ -157,6 +161,31 @@
   <xacro:rear_wheel  side="r" y="${-0.5 * track}"/>
   <xacro:front_wheel side="l" y="${ 0.5 * track}"/>
   <xacro:front_wheel side="r" y="${-0.5 * track}"/>
+
+  <!-- ===== Media cameras (Phase 10; off by default) ===== -->
+  <xacro:macro name="media_camera" params="name xyz rpy fov">
+    <gazebo reference="base_link">
+      <sensor name="media_${name}" type="camera">
+        <always_on>1</always_on>
+        <update_rate>10</update_rate>
+        <pose>${xyz} ${rpy}</pose>
+        <topic>/media/${name}</topic>
+        <camera>
+          <horizontal_fov>${fov}</horizontal_fov>
+          <image><width>960</width><height>540</height><format>R8G8B8</format></image>
+          <clip><near>0.1</near><far>400</far></clip>
+          <save enabled="true"><path>$(arg media_dir)/${name}</path></save>
+        </camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+  <xacro:if value="$(arg media_cameras)">
+    <!-- behind and above, looking forward and slightly down -->
+    <xacro:media_camera name="chase" xyz="-9.0 0 4.0" rpy="0 0.28 0" fov="1.1"/>
+    <!-- 30 m above a point 10 m ahead, looking straight down; image right = vehicle forward
+         (first test at 45 m / 15 m: car too small, road a thin band) -->
+    <xacro:media_camera name="top" xyz="10.0 0 30.0" rpy="0 1.5707963 1.5707963" fov="1.2"/>
+  </xacro:if>
 
   <!-- ===== Sensors ===== -->
   <link name="imu_link"/>
