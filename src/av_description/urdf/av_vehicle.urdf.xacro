@@ -15,6 +15,7 @@
        following the car, saving frames to media_dir/{chase,top}. Visual only; nothing subscribes. -->
   <xacro:arg name="media_cameras" default="false"/>
   <xacro:arg name="media_dir" default="/tmp/av_media"/>
+  <xacro:arg name="media_rate" default="20"/>
   <xacro:property name="use_mesh" value="${'$(arg visual)' == 'mesh'}"/>
   <xacro:property name="mesh_dir" value="package://av_description/meshes/prius_hybrid"/>
 
@@ -167,7 +168,7 @@
     <gazebo reference="base_link">
       <sensor name="media_${name}" type="camera">
         <always_on>1</always_on>
-        <update_rate>10</update_rate>
+        <update_rate>$(arg media_rate)</update_rate>
         <pose>${xyz} ${rpy}</pose>
         <topic>/media/${name}</topic>
         <camera>

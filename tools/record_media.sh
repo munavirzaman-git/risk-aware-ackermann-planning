@@ -2,16 +2,18 @@
 # Phase 10: record README media from real Gazebo runs.
 # Each clip: one scenario launched headless with two cameras following the car (chase + top-down,
 # av_description media_cameras:=true), frames saved by Gazebo, then encoded with ffmpeg into
-#   docs/media/<clip>.mp4    chase | top side by side, 2x speed (H.264)
-#   docs/media/<clip>.gif    the same, smaller, 4x speed (for the README)
-#   docs/media/<clip>.jpg    one still (top view) at STILL_AT s of the run
+#   docs/media/<clip>.mp4    chase | top side by side, the whole run, REAL TIME, 20 fps (H.264)
+#   docs/media/<clip>.gif    the clip's key moment (window per clip below), real time, 15 fps
+#   docs/media/<clip>.jpg    one still (top view) in the middle of that window
+# (first version: 10 fps frames played at 4x in the GIF, i.e. one frame per 0.4 s: fast and jerky)
 # Usage:  bash tools/record_media.sh                       (all clips below, ~15-20 min)
 #         CLIPS="cut_in" bash tools/record_media.sh        (selected clips)
 # Needs ffmpeg. Frames are kept in /tmp/av_media_$USER/<clip>/ only with KEEP_FRAMES=1.
 WS=${WS:-$HOME/autonomous_vehicle_ws}
 CLIPS=${CLIPS:-"cut_in overtake hard_brake safe_stop"}
 KEEP_FRAMES=${KEEP_FRAMES:-0}
-STILL_AT=${STILL_AT:-12}
+RATE=${RATE:-20}       # camera frames per second of simulation
+GIF_FPS=${GIF_FPS:-15}
 cd "$WS" || exit 1
 command -v ffmpeg > /dev/null || { echo "ERROR: ffmpeg not found (sudo apt install ffmpeg, or a static build in ~/bin)"; exit 1; }
 exec 9> "/tmp/av_phase9_validation_${USER}.lock"   # shared with the validation scripts: one Gazebo at a time
@@ -30,19 +32,22 @@ TRAFFIC_ARGS="margin_policy:=risk_aware dynamic_geometry:=boxes emergency_stop:=
 FR=/tmp/av_media_$USER
 mkdir -p docs/media "$FR"
 
-clip_def() {   # clip -> "scenario_file|launch args"
+clip_def() {   # clip -> "scenario_file|launch args|GIF window start s|length s" (window in recorded time;
+  # from the first recordings: cut-in ~10-16 s, pass of the parked car ~1-6 s, lead stop and pass ~18-32 s,
+  # fault 12 s after the first plan; override with WINDOW="start len")
   case $1 in
-    cut_in)     echo "$SHARE/traffic_scenarios/cut_in_2.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true" ;;
-    hard_brake) echo "$SHARE/traffic_scenarios/hard_brake_1.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true" ;;
-    overtake)   echo "$SHARE/road_scenarios/blocked_lane_3.yaml|controller:=mpc safety:=true" ;;
-    safe_stop)  echo "$SHARE/road_scenarios/curve_speed_3.yaml|controller:=mpc safety:=true fault:=F1 fault_after:=12" ;;
+    cut_in)     echo "$SHARE/traffic_scenarios/cut_in_2.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true|6|14" ;;
+    hard_brake) echo "$SHARE/traffic_scenarios/hard_brake_1.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true|18|16" ;;
+    overtake)   echo "$SHARE/road_scenarios/blocked_lane_3.yaml|controller:=mpc safety:=true|0|12" ;;
+    safe_stop)  echo "$SHARE/road_scenarios/curve_speed_3.yaml|controller:=mpc safety:=true fault:=F1 fault_after:=12|8|15" ;;
     *) return 1 ;;
   esac
 }
 
 for clip in $CLIPS; do
   def=$(clip_def "$clip") || { echo "unknown clip $clip"; continue; }
-  file=${def%%|*}; args=${def#*|}
+  IFS='|' read -r file args w0 wlen <<< "$def"
+  if [ -n "${WINDOW:-}" ]; then read -r w0 wlen <<< "$WINDOW"; fi
   out="$FR/$clip"; rm -rf "$out"; mkdir -p "$out/chase" "$out/top"
   echo "--- $clip: $(basename "$file") $args"
   pkill -u "$USER" -f "gz sim" 2>/dev/null; sleep 2
@@ -53,7 +58,7 @@ for clip in $CLIPS; do
   # shellcheck disable=SC2086
   setsid ros2 launch av_simulation sim.launch.py road_scenario:="$file" rviz:=false gui:=false \
     model_delay:=0.0 model_speed_tau:=0.0 pose_age_compensation:=true \
-    media_cameras:=true media_dir:="$out" $args > "$out/launch.log" 2>&1 9>&- &
+    media_cameras:=true media_dir:="$out" media_rate:="$RATE" $args > "$out/launch.log" 2>&1 9>&- &
   LPID=$!
   # Gazebo renders a camera only while something subscribes to its topic (saving frames alone does not
   # count: first attempt saved 0 frames). A ROS bridge for the two image topics is that subscriber.
@@ -87,14 +92,16 @@ PY
   done
   ext=$(ls "$out/chase" | head -1); ext=${ext##*.}
   n=$(( n_chase < n_top ? n_chase : n_top ))
-  # side by side, 10 frames per s of sim time
-  ffmpeg -loglevel error -y -framerate 10 -i "$out/chase/%06d.$ext" -framerate 10 -i "$out/top/%06d.$ext" \
-    -filter_complex "[0][1]hstack=inputs=2,setpts=0.5*PTS[v]" -map "[v]" -frames:v "$n" \
-    -r 20 -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p "docs/media/${clip}.mp4"
-  ffmpeg -loglevel error -y -framerate 10 -i "$out/chase/%06d.$ext" -framerate 10 -i "$out/top/%06d.$ext" \
-    -filter_complex "[0][1]hstack=inputs=2,setpts=0.25*PTS,fps=10,scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer:bayer_scale=4" \
-    -frames:v "$(( n / 4 ))" "docs/media/${clip}.gif"
-  still=$(( STILL_AT * 10 )); [ "$still" -ge "$n_top" ] && still=$(( n_top / 2 ))
+  # side by side; RATE frames per second of simulation time -> played back in real time
+  ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/top/%06d.$ext" \
+    -filter_complex "[0][1]hstack=inputs=2[v]" -map "[v]" -frames:v "$n" \
+    -r "$RATE" -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p "docs/media/${clip}.mp4"
+  # GIF: the key moment only, real time (a whole run would be tens of MB)
+  last=$(( n / RATE )); [ "$w0" -ge "$last" ] && w0=0
+  ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/top/%06d.$ext" \
+    -filter_complex "[0][1]hstack=inputs=2,trim=start=${w0}:duration=${wlen},setpts=PTS-STARTPTS,fps=${GIF_FPS},scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+    "docs/media/${clip}.gif"
+  still=$(( (w0 * 2 + wlen) * RATE / 2 )); [ "$still" -ge "$n_top" ] && still=$(( n_top / 2 ))
   ffmpeg -loglevel error -y -i "$out/top/$(printf '%06d' "$still").$ext" -q:v 3 "docs/media/${clip}.jpg"
   echo "  wrote docs/media/${clip}.{mp4,gif,jpg}: $(du -h "docs/media/${clip}.mp4" | cut -f1), $(du -h "docs/media/${clip}.gif" | cut -f1)"
   [ "$KEEP_FRAMES" = 1 ] || rm -rf "$out/chase" "$out/top"
