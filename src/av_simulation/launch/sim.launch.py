@@ -330,8 +330,12 @@ def generate_launch_description():
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz2'),
         DeclareLaunchArgument('gui', default_value='true',
                               description="Gazebo window; 'false' runs the server only (batch runs)"),
-        DeclareLaunchArgument('visual', default_value='mesh',
-                              description="Vehicle visual: 'mesh' or 'primitive'"),
+        # Phase 10: the Prius meshes are not in the repository (licence unconfirmed; see
+        # av_description/meshes/README.md). Default to them only if they were generated locally.
+        DeclareLaunchArgument('visual', default_value='mesh' if os.path.isfile(os.path.join(
+                                  get_package_share_directory('av_description'), 'meshes', 'prius_hybrid',
+                                  'ATTRIBUTION.md')) else 'primitive',
+                              description="Vehicle visual: 'mesh' or 'primitive' (default: mesh if generated)"),
         DeclareLaunchArgument('scenario', default_value='',
                               description='Global-planning scenario file (ROS parameter YAML)'),
         DeclareLaunchArgument('margin_policy', default_value='nominal',
