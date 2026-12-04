@@ -11,7 +11,8 @@ from the committed raw results by [`tools/make_figures.py`](tools/make_figures.p
 ## See it run
 
 Real Gazebo Harmonic runs of the full stack (risk-aware planner, independent validator, MPC). Left: chase
-camera; right: top-down camera following the car; 4x speed. Full-quality videos: [`docs/media/`](docs/media/).
+camera; right: top-down camera following the car; real time. The GIFs show each run's key moment; the
+full runs are in [`docs/media/`](docs/media/) (MP4, 20 fps).
 Recorded with [`tools/record_media.sh`](tools/record_media.sh).
 
 **A car cuts in** from the next lane: the planner keeps a risk-aware gap behind it.
@@ -28,7 +29,7 @@ platoon in the next lane has gone.
 ![Hard-braking lead](docs/media/hard_brake.gif)
 
 **Safe stop:** the planner freezes 12 s into the run (injected fault F1); the validator detects the stale
-plan and brakes the car along its last validated path at 6 m/s^2, on a curve (as in the logged fault
+plan and brakes the car along its last validated path at 6 m/s^2, just after a curve (as in the logged fault
 campaign, docs/validation_log.md, Phase 9 M4).
 
 ![Safe stop](docs/media/safe_stop.gif)
