@@ -13,6 +13,8 @@ REF=${REF:-main}
 THREADS=${THREADS:-16}
 SKIP_BENCH=${SKIP_BENCH:-0}
 LOG="$DIR/check_report.txt"
+exec 9> "/tmp/av_clean_check_${USER}.lock"   # one check at a time (M3: started twice, the second deleted the first's folder)
+flock -n 9 || { echo "ERROR: another clean_checkout_check.sh of $USER is running"; exit 1; }
 rm -rf "$DIR" && mkdir -p "$DIR" || exit 1
 say() { echo "$*" | tee -a "$LOG"; }
 
@@ -65,7 +67,7 @@ bench phase9_safety_replay \
   "ros2 run av_control safety_replay --threads $THREADS --csv '$OUT/p9.csv' --faults-csv '$OUT/p9f.csv'" \
   phase9_m2_plans.csv:p9.csv phase9_m2_faults.csv:p9f.csv
 bench phase8_tracking_benchmark \
-  "ros2 run av_control tracking_benchmark --seeds 30 --threads $THREADS --csv '$OUT/p8.csv'" \
+  "ros2 run av_control tracking_benchmark --seeds 30 --threads $THREADS --mpc-v1 --csv '$OUT/p8.csv'" \
   phase8_m2_tracking.csv:p8.csv
 bench phase7_risk_experiment \
   "ros2 run av_local_planning risk_experiment --threads $THREADS --csv '$OUT/p7.csv'" \

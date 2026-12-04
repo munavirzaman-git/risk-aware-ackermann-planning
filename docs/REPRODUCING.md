@@ -30,7 +30,7 @@ colcon test && colcon test-result --verbose | tail -3
 source install/setup.bash
 ```
 
-Expected: 15 packages built; all tests pass (gtest suites in `av_core`, `av_global_planning`,
+Expected: 15 packages built; all tests pass, 0 failures (gtest suites in `av_core`, `av_global_planning`,
 `av_local_planning`, `av_prediction`, `av_risk`, `av_trajectory_optimization`, `av_control`,
 `av_vehicle_interface`, `av_safety`).
 
@@ -51,7 +51,7 @@ Seeded and deterministic: the same command gives the same CSV. Each tool prints 
 | 7 | `ros2 run av_risk risk_eval --csv /tmp/p7risk.csv` | `phase7_m1_risk*.csv`, `phase7_m3a_risk_eval.csv` | Phase 7 M1, M3a |
 | 7 | `ros2 run av_local_planning policy_benchmark --csv /tmp/p7pol.csv` | `phase7_m2*.csv`, `phase7_m3a_policies.csv` | Phase 7 M2, M3a |
 | **7** | `ros2 run av_local_planning risk_experiment --csv /tmp/p7exp.csv` (defaults = the experiment: 30 seeds, noise 0.15/0.30/0.50, friction 1.0/0.5) | **`phase7_m3b_experiment.csv`** (2,160 drives) | Phase 7 M3b |
-| **8** | `ros2 run av_control tracking_benchmark --seeds 30 --csv /tmp/p8.csv` | **`phase8_m2_tracking.csv`** | Phase 8 M2 |
+| **8** | `ros2 run av_control tracking_benchmark --seeds 30 --mpc-v1 --csv /tmp/p8.csv` (`--mpc-v1`: the M2 run used the first MPC; the default is v2 since M3b) | **`phase8_m2_tracking.csv`** | Phase 8 M2 |
 | 8 | `OUT=/tmp/p8m3 bash src/av_control/scripts/run_phase8_m3.sh` (model-mismatch sweep; `SET=m3b` for MPC v2) | `phase8_m3*.csv`, `phase8_m3b*.csv` | Phase 8 M3, M3b |
 | **9** | `ros2 run av_control safety_replay --csv /tmp/p9.csv --faults-csv /tmp/p9f.csv` (about 1 min on 32 threads) | **`phase9_m2_plans.csv`**, **`phase9_m2_faults.csv`** | Phase 9 M2 |
 

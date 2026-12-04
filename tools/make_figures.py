@@ -139,7 +139,7 @@ def phase8(md):
     grouped_bars(a, [s[1] for s in scen], bench, 1000.0)
     a.set_yscale('log')
     a.set_ylabel('cross-track RMS [mm], log scale')
-    a.set_title('Replay benchmark: true state, ideal actuator\n(median of 30 seeds)', loc='left')
+    a.set_title('Replay benchmark: true state, ideal actuator\n(median of 30 seeds; MPC v1, as logged)', loc='left')
     grouped_bars(b, [r[1] for r in roads], gaz, 1000.0)
     b.set_ylabel('cross-track RMS [mm]')
     b.set_title('Gazebo: noisy localization (~0.1 m), one run each', loc='left')
