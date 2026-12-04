@@ -14,7 +14,7 @@ Real Gazebo Harmonic runs of the full stack (risk-aware planner, independent val
 camera; right: top-down camera following the car; 4x speed. Full-quality videos: [`docs/media/`](docs/media/).
 Recorded with [`tools/record_media.sh`](tools/record_media.sh).
 
-**A car cuts in:** the planner keeps a risk-aware gap; the validator passes every plan.
+**A car cuts in** from the next lane: the planner keeps a risk-aware gap behind it.
 
 ![Cut-in](docs/media/cut_in.gif)
 
@@ -22,12 +22,14 @@ Recorded with [`tools/record_media.sh`](tools/record_media.sh).
 
 ![Overtake](docs/media/overtake.gif)
 
-**The lead car brakes hard:** braking-aware prediction and a planned emergency stop.
+**The lead car brakes hard to a stop:** the planner slows behind it, then passes the stopped car once the
+platoon in the next lane has gone.
 
 ![Hard-braking lead](docs/media/hard_brake.gif)
 
 **Safe stop:** the planner freezes 12 s into the run (injected fault F1); the validator detects the stale
-plan and brakes the car along its last validated path at 6 m/s^2, on a curve.
+plan and brakes the car along its last validated path at 6 m/s^2, on a curve (as in the logged fault
+campaign, docs/validation_log.md, Phase 9 M4).
 
 ![Safe stop](docs/media/safe_stop.gif)
 
