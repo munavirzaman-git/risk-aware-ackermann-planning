@@ -80,6 +80,9 @@ public:
     cfg.exact_collision = declare_parameter("planner.exact_collision", cfg.exact_collision);
     cfg.allow_reverse = declare_parameter("planner.allow_reverse", cfg.allow_reverse);
     cfg.time_limit = declare_parameter("planner.time_limit", cfg.time_limit);
+    // < 1 keeps a steering reserve for the vehicle that drives the path (Phase 10: a path planned at
+    // full lock leaves the follower no authority to correct errors; 0.9 is used when it is driven).
+    cfg.kappa_scale = declare_parameter("planner.kappa_scale", cfg.kappa_scale);
     planner_ = std::make_unique<HybridAStar>(vp_, cfg);
 
     loadScenario();   // builds grid_, map_, obstacles_

@@ -787,3 +787,9 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
     --- figures from the committed results (tools/make_figures.py)
     key_results.md regenerated identically
     === ALL IDENTICAL 2026-12-04T13:24:16+05:30
+
+## Phase 10 — README media and driving the Hybrid A* paths (2026-12-04, cclab)
+- tools/record_media.sh: chase + top-down cameras (av_description media_cameras:=true, 20 Hz), fixed overview camera for Hybrid A* scenarios; real-time MP4 and GIF. Gazebo renders a camera only while its topic has a subscriber (first attempt saved 0 frames); a ROS bridge is that subscriber.
+- New: global_path_follower.py drives Hybrid A* paths (Phase 3 only planned them): curvature feed-forward + lateral/heading feedback on the rear axle, forward and reverse; pre-steers at gear changes; slows where the steering must change faster than 0.6 rad/s.
+- Kinematic test (sandbox, not Gazebo) on the three Phase 3 paths: plain pure pursuit was up to 1.4 m off the u_turn_2 path, because Hybrid A* plans at full lock and leaves no steering to correct errors. With paths planned at 90 % lock (new node parameter planner.kappa_scale; default unchanged at 1.0, used 0.9 when driven): <= 0.07 m off without noise, <= 0.16 m with localization noise.
+- Gazebo (ground-truth clearance to obstacle boxes): parking_7 26.3 m, 1 gear change, goal error 0.17 m / -2.2 deg, min clearance 0.42 m; u_turn_2 17.8 m, 5 gear changes, goal error 0.54 m / 15.5 deg, min clearance 0.19 m. No contact.

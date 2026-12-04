@@ -37,8 +37,41 @@ def load_scenario(path):
         return yaml.safe_load(f)['/**']['ros__parameters']['scenario']
 
 
-def write_scenario_world(scenario, base_world, out_path):
-    """Base world (physics, plugins, light, ground) + one static box model per obstacle."""
+def overview_camera(scenario, media_dir, rate):
+    """Static top-down camera over the whole scenario map (Phase 10 media); image right = +x."""
+    # frame the obstacles, start and goal (+ margin), not the whole map: the car stays visible
+    ob = scenario['obstacles']
+    xs = list(ob['x']) + [scenario['start'][0], scenario['goal'][0]]
+    ys = list(ob['y']) + [scenario['start'][1], scenario['goal'][1]]
+    margin = 5.0
+    w = max(xs) - min(xs) + 2 * margin
+    h = max(ys) - min(ys) + 2 * margin
+    cx, cy = 0.5 * (max(xs) + min(xs)), 0.5 * (max(ys) + min(ys))
+    fov = 1.2
+    vfov = 2.0 * math.atan(math.tan(0.5 * fov) * 9.0 / 16.0)
+    z = 1.08 * max(0.5 * w / math.tan(0.5 * fov), 0.5 * h / math.tan(0.5 * vfov))
+    return f"""
+    <model name="media_overview">
+      <static>true</static>
+      <pose>{cx} {cy} {z} 0 1.5707963 1.5707963</pose>
+      <link name="link">
+        <sensor name="media_overview" type="camera">
+          <always_on>1</always_on>
+          <update_rate>{rate}</update_rate>
+          <topic>/media/overview</topic>
+          <camera>
+            <horizontal_fov>{fov}</horizontal_fov>
+            <image><width>960</width><height>540</height><format>R8G8B8</format></image>
+            <clip><near>0.1</near><far>400</far></clip>
+            <save enabled="true"><path>{media_dir}/overview</path></save>
+          </camera>
+        </sensor>
+      </link>
+    </model>"""
+
+
+def write_scenario_world(scenario, base_world, out_path, extra=''):
+    """Base world (physics, plugins, light, ground) + one static box model per obstacle (+ extra SDF)."""
     with open(base_world) as f:
         sdf = f.read()
     ob = scenario['obstacles']
@@ -58,7 +91,7 @@ def write_scenario_world(scenario, base_world, out_path):
         </visual>
       </link>
     </model>""")
-    sdf = sdf.replace('</world>', ''.join(models) + '\n  </world>')
+    sdf = sdf.replace('</world>', ''.join(models) + extra + '\n  </world>')
     with open(out_path, 'w') as f:
         f.write(sdf)
     return out_path
@@ -167,7 +200,8 @@ def generate_launch_description():
     robot_description = ParameterValue(
         Command(['xacro ', xacro_file, ' visual:=', visual,
                  ' media_cameras:=', LaunchConfiguration('media_cameras'),
-                 ' media_dir:=', LaunchConfiguration('media_dir')]), value_type=str)
+                 ' media_dir:=', LaunchConfiguration('media_dir'),
+                 ' media_rate:=', LaunchConfiguration('media_rate')]), value_type=str)
     vehicle_params = PathJoinSubstitution(
         [FindPackageShare('av_core'), 'config', 'vehicle_params.yaml'])
     se_params = PathJoinSubstitution(
@@ -259,13 +293,22 @@ def generate_launch_description():
         elif scenario_file:
             scenario_file = os.path.abspath(os.path.expanduser(scenario_file))
             sc = load_scenario(scenario_file)
+            media = LaunchConfiguration('media_cameras').perform(context) == 'true'
             world_path = write_scenario_world(
                 sc, os.path.join(share, 'worlds', 'empty_test.sdf'),
-                os.path.join(tempfile.gettempdir(), f"av_scenario_{sc['name']}.sdf"))
+                os.path.join(tempfile.gettempdir(), f"av_scenario_{sc['name']}.sdf"),
+                overview_camera(sc, LaunchConfiguration('media_dir').perform(context),
+                                LaunchConfiguration('media_rate').perform(context)) if media else '')
             start = tuple(float(v) for v in sc['start'])
+            follow = LaunchConfiguration('follow_global_path').perform(context) == 'true'
             actions.append(Node(
                 package='av_global_planning', executable='global_planner_node', output='screen',
-                parameters=[vehicle_params, scenario_file, sim_time]))
+                parameters=[vehicle_params, scenario_file, sim_time,
+                            {'planner.kappa_scale': 0.9 if follow else 1.0}]))
+            if follow:   # Phase 10: drive the Hybrid A* path (forward and reverse)
+                actions.append(Node(
+                    package='av_simulation', executable='global_path_follower.py', output='screen',
+                    parameters=[vehicle_params, scenario_file, sim_time]))
         else:
             world_path = base_world
         actions.insert(0, IncludeLaunchDescription(
@@ -358,6 +401,10 @@ def generate_launch_description():
                               description='Phase 8: delay compensation (identified: 0)'),
         DeclareLaunchArgument('safety', default_value='false',
                               description='Phase 9: trajectory validator between planner and controller'),
+        DeclareLaunchArgument('follow_global_path', default_value='false',
+                              description='Phase 10: with scenario:=, send the goal and drive the Hybrid A* '
+                                          'path (planned with a 10 % steering reserve)'),
+        DeclareLaunchArgument('media_rate', default_value='20', description='Phase 10: media camera rate'),
         DeclareLaunchArgument('media_cameras', default_value='false',
                               description='Phase 10: chase + top-down cameras saving frames (README media)'),
         DeclareLaunchArgument('media_dir', default_value='/tmp/av_media',

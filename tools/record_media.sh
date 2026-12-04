@@ -10,7 +10,7 @@
 #         CLIPS="cut_in" bash tools/record_media.sh        (selected clips)
 # Needs ffmpeg. Frames are kept in /tmp/av_media_$USER/<clip>/ only with KEEP_FRAMES=1.
 WS=${WS:-$HOME/autonomous_vehicle_ws}
-CLIPS=${CLIPS:-"cut_in overtake hard_brake safe_stop"}
+CLIPS=${CLIPS:-"cut_in overtake hard_brake safe_stop parking u_turn"}
 KEEP_FRAMES=${KEEP_FRAMES:-0}
 RATE=${RATE:-20}       # camera frames per second of simulation
 GIF_FPS=${GIF_FPS:-15}
@@ -40,6 +40,9 @@ clip_def() {   # clip -> "scenario_file|launch args|GIF window start s|length s"
     hard_brake) echo "$SHARE/traffic_scenarios/hard_brake_1.yaml|$TRAFFIC_ARGS controller:=mpc safety:=true|18|16" ;;
     overtake)   echo "$SHARE/road_scenarios/blocked_lane_3.yaml|controller:=mpc safety:=true|0|12" ;;
     safe_stop)  echo "$SHARE/road_scenarios/curve_speed_3.yaml|controller:=mpc safety:=true fault:=F1 fault_after:=12|8|15" ;;
+    # Hybrid A* (Phase 3) driven by global_path_follower.py: forward and reverse; overview camera
+    parking)    echo "$SHARE/scenarios/parking_7.yaml|follow_global_path:=true|3|32" ;;
+    u_turn)     echo "$SHARE/scenarios/u_turn_2.yaml|follow_global_path:=true|3|36" ;;
     *) return 1 ;;
   esac
 }
@@ -48,39 +51,52 @@ for clip in $CLIPS; do
   def=$(clip_def "$clip") || { echo "unknown clip $clip"; continue; }
   IFS='|' read -r file args w0 wlen <<< "$def"
   if [ -n "${WINDOW:-}" ]; then read -r w0 wlen <<< "$WINDOW"; fi
-  out="$FR/$clip"; rm -rf "$out"; mkdir -p "$out/chase" "$out/top"
+  if [[ "$file" == */scenarios/* ]]; then kind=scenario; view=overview; else kind=road; view=top; fi
+  out="$FR/$clip"; rm -rf "$out"; mkdir -p "$out/chase" "$out/$view"
   echo "--- $clip: $(basename "$file") $args"
   pkill -u "$USER" -f "gz sim" 2>/dev/null; sleep 2
-  ros2 run av_simulation road_run_monitor.py --ros-args -p use_sim_time:=true -p road_file:="$file" \
-    --params-file "$P" > "$out/monitor.log" 2>&1 9>&- &
-  MON=$!
-  sleep 2
+  if [ "$kind" = road ]; then
+    ros2 run av_simulation road_run_monitor.py --ros-args -p use_sim_time:=true -p road_file:="$file" \
+      --params-file "$P" > "$out/monitor.log" 2>&1 9>&- &
+    MON=$!
+    sleep 2
+    scen_arg="road_scenario:=$file"
+  else
+    scen_arg="scenario:=$file"
+  fi
   # shellcheck disable=SC2086
-  setsid ros2 launch av_simulation sim.launch.py road_scenario:="$file" rviz:=false gui:=false \
+  setsid ros2 launch av_simulation sim.launch.py "$scen_arg" rviz:=false gui:=false \
     model_delay:=0.0 model_speed_tau:=0.0 pose_age_compensation:=true \
     media_cameras:=true media_dir:="$out" media_rate:="$RATE" $args > "$out/launch.log" 2>&1 9>&- &
   LPID=$!
   # Gazebo renders a camera only while something subscribes to its topic (saving frames alone does not
   # count: first attempt saved 0 frames). A ROS bridge for the two image topics is that subscriber.
   ros2 run ros_gz_bridge parameter_bridge \
-    /media/chase@sensor_msgs/msg/Image[gz.msgs.Image /media/top@sensor_msgs/msg/Image[gz.msgs.Image \
+    /media/chase@sensor_msgs/msg/Image[gz.msgs.Image /media/top@sensor_msgs/msg/Image[gz.msgs.Image /media/overview@sensor_msgs/msg/Image[gz.msgs.Image \
     --ros-args -p use_sim_time:=true > "$out/bridge.log" 2>&1 9>&- &
   BR=$!
   ( sleep 25; gz topic -l 2>/dev/null | grep media > "$out/gz_topics.txt" ) 9>&- &
-  timeout 600 tail --pid="$MON" -f /dev/null || { echo "  monitor timed out"; kill -INT "$MON" 2>/dev/null; }
+  if [ "$kind" = road ]; then
+    timeout 600 tail --pid="$MON" -f /dev/null || { echo "  monitor timed out"; kill -INT "$MON" 2>/dev/null; }
+  else   # Hybrid A* drive: until the follower reports the goal (or 4 min)
+    for _ in $(seq 240); do grep -q "goal reached" "$out/launch.log" && break; sleep 1; done
+    sleep 3
+    grep -E "path:|goal reached" "$out/launch.log" | sed -E 's/^.*\]: /  /'
+    grep -q "goal reached" "$out/launch.log" || echo "  WARNING: goal not reached (see $out/launch.log)"
+  fi
   kill -INT "$BR" 2>/dev/null; sleep 1; kill -KILL "$BR" 2>/dev/null; pkill -u "$USER" -f "parameter_bridge /media" 2>/dev/null
   sleep 2
   kill -INT -- -"$LPID" 2>/dev/null; sleep 6; kill -KILL -- -"$LPID" 2>/dev/null
   pkill -u "$USER" -f "gz sim" 2>/dev/null
-  grep -E "finished|collision" "$out/monitor.log" | sed -E 's/^\[INFO\] \[[0-9.]+\] \[road_run_monitor\]: /  /'
-  n_chase=$(find "$out/chase" -type f | wc -l); n_top=$(find "$out/top" -type f | wc -l)
+  [ "$kind" = road ] && grep -E "finished|collision" "$out/monitor.log" | sed -E 's/^\[INFO\] \[[0-9.]+\] \[road_run_monitor\]: /  /'
+  n_chase=$(find "$out/chase" -type f | wc -l); n_top=$(find "$out/$view" -type f | wc -l)
   echo "  frames: chase $n_chase, top $n_top"
   if [ "$n_chase" -lt 20 ] || [ "$n_top" -lt 20 ]; then
     echo "  WARNING: too few frames. Gazebo media topics seen: $(tr '\n' ' ' < "$out/gz_topics.txt" 2>/dev/null)"
     echo "  logs: $out/launch.log, $out/bridge.log"; continue
   fi
   # Gazebo numbers frames without zero padding: renumber in natural order for ffmpeg
-  for cam in chase top; do
+  for cam in chase "$view"; do
     python3 - "$out/$cam" <<'PY'
 import os, re, sys
 d = sys.argv[1]
@@ -93,17 +109,18 @@ PY
   ext=$(ls "$out/chase" | head -1); ext=${ext##*.}
   n=$(( n_chase < n_top ? n_chase : n_top ))
   # side by side; RATE frames per second of simulation time -> played back in real time
-  ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/top/%06d.$ext" \
+  ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/$view/%06d.$ext" \
     -filter_complex "[0][1]hstack=inputs=2[v]" -map "[v]" -frames:v "$n" \
     -r "$RATE" -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p "docs/media/${clip}.mp4"
   # GIF: the key moment only, real time (a whole run would be tens of MB)
   last=$(( n / RATE )); [ "$w0" -ge "$last" ] && w0=0
-  ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/top/%06d.$ext" \
+  [ $(( w0 + wlen )) -gt "$last" ] && wlen=$(( last - w0 ))
+  ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/$view/%06d.$ext" \
     -filter_complex "[0][1]hstack=inputs=2,trim=start=${w0}:duration=${wlen},setpts=PTS-STARTPTS,fps=${GIF_FPS},scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
     "docs/media/${clip}.gif"
   still=$(( (w0 * 2 + wlen) * RATE / 2 )); [ "$still" -ge "$n_top" ] && still=$(( n_top / 2 ))
-  ffmpeg -loglevel error -y -i "$out/top/$(printf '%06d' "$still").$ext" -q:v 3 "docs/media/${clip}.jpg"
+  ffmpeg -loglevel error -y -i "$out/$view/$(printf '%06d' "$still").$ext" -q:v 3 "docs/media/${clip}.jpg"
   echo "  wrote docs/media/${clip}.{mp4,gif,jpg}: $(du -h "docs/media/${clip}.mp4" | cut -f1), $(du -h "docs/media/${clip}.gif" | cut -f1)"
-  [ "$KEEP_FRAMES" = 1 ] || rm -rf "$out/chase" "$out/top"
+  [ "$KEEP_FRAMES" = 1 ] || rm -rf "$out/chase" "$out/$view"
 done
 echo "=== done: docs/media/"

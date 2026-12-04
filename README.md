@@ -34,6 +34,21 @@ campaign, docs/validation_log.md, Phase 9 M4).
 
 ![Safe stop](docs/media/safe_stop.gif)
 
+**Parking with Hybrid A\*:** the global planner finds a path with one reverse move into the bay; the car
+drives it and ends 0.17 m and 2.2 deg from the goal, never closer than 0.42 m to a parked car (ground truth).
+Right: fixed overhead camera.
+
+![Parking](docs/media/parking.gif)
+
+**Turning round in a narrow corridor:** five reversals; the car ends 0.54 m and 15.5 deg from the goal (the
+last reverse move is only 0.7 m, too short to settle), never closer than 0.19 m to a wall.
+
+![U-turn](docs/media/u_turn.gif)
+
+The Hybrid A\* paths are driven by `global_path_follower.py` (added in Phase 10; Phase 3 only planned and
+displayed them), with the paths planned at 90 % of full steering lock: at full lock the follower had no
+steering left to correct errors.
+
 ## Key results
 
 **1. Risk-aware margins: as collision-free as worst-case, nearly as fast as nominal.** 3 margin policies x
