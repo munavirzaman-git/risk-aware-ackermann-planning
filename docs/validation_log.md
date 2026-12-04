@@ -761,3 +761,29 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
 - F6 plan to 18 m/s: limits, 0.08 s; stop 20.3 m (19.3), peak 6.08.
 - Safe stops: first full 6 m/s^2 stops executed in Gazebo; actual distance 0.5-1.1 m (~5%) beyond planned (~70 ms at the old speed).
 - F7 planner stops braking (hard_brake_1): first version invalid (car never reached speed). Versions 2 and 3 identical: consistency veto ~23 s in, when the planner itself began braking for the stopped lead; stop 12.96 m from 11.57 m/s, min gap 27.65 m. The collision check never fired in Gazebo; tested offline only (M2).
+
+## Phase 10 — figures, documentation, clean-checkout reproduction (2026-12-04, cclab)
+- M1: tools/make_figures.py builds docs/figures/*.png and docs/results/key_results.md from the committed CSVs only.
+- M2: README overview-first (key results, Mermaid architecture, limitations); docs/REPRODUCING.md; vehicle mesh optional (launch default 'primitive' without it).
+- M3 first check (commit a485952): build OK; 2 unit-test failures, one test counted twice: test_traffic PlannedEmergencyStopReplacesFallback asserted 0 planner failures with WORST-CASE margins (its comment said hybrid). The logged Phase 7 experiment itself has worst-case planner failures in 149/180 hard-brake runs; the test was wrong since it was added (fails at every commit since Phase 7 M3a in a sandbox build). Corrected: hybrid asserted (0 collisions, 0 failures, 3 seeds); worst-case asserts 0 collisions and allows single-cycle failures. Also: the Phase 8 M2 benchmark needs --mpc-v1 (default MPC is v2 since M3b); with it, identical.
+- M3 final check (commit d0f624d), report below: ALL IDENTICAL.
+    === clean-checkout check 2026-12-04T13:11:26+05:30 on cclab
+    commit: d0f624d Phase 10 M3: correct traffic test (asserted worst-case had no planner failures, contradicting the logged experiment); reproduction-check fixes
+    --- build (colcon build --symlink-install, RelWithDebInfo)
+    build OK: Summary: 15 packages finished [1min 19s] (79 s)
+    --- unit tests (colcon test)
+    tests: Summary: 178 tests, 0 errors, 0 failures, 0 skipped (55 s)
+    Summary: 178 tests, 0 errors, 0 failures, 0 skipped
+    --- phase9_safety_replay
+    ran in 23 s
+    IDENTICAL: /tmp/av_clean_zaman/rerun/p9.csv vs /tmp/av_clean_zaman/ws/docs/results/phase9_m2_plans.csv: rows 52800 / 52800, 844800 fields compared, 0 differ
+    IDENTICAL: /tmp/av_clean_zaman/rerun/p9f.csv vs /tmp/av_clean_zaman/ws/docs/results/phase9_m2_faults.csv: rows 52050 / 52050, 468450 fields compared, 0 differ
+    --- phase8_tracking_benchmark
+    ran in 391 s
+    IDENTICAL: /tmp/av_clean_zaman/rerun/p8.csv vs /tmp/av_clean_zaman/ws/docs/results/phase8_m2_tracking.csv: rows 720 / 720, 20880 fields compared, 0 differ; ignored timing columns: solve_ms_median, solve_ms_p95, solve_ms_max; columns added since the committed run (not compared): condition, pp_lookahead_time, pp_lookahead_min, stanley_k, mpc_version, model_delay
+    --- phase7_risk_experiment
+    ran in 216 s
+    IDENTICAL: /tmp/av_clean_zaman/rerun/p7.csv vs /tmp/av_clean_zaman/ws/docs/results/phase7_m3b_experiment.csv: rows 2160 / 2160, 45360 fields compared, 0 differ; ignored timing columns: plan_time_p95_ms
+    --- figures from the committed results (tools/make_figures.py)
+    key_results.md regenerated identically
+    === ALL IDENTICAL 2026-12-04T13:24:16+05:30

@@ -93,7 +93,7 @@ Phases 4–8.
 | 7 | Risk-aware adaptive planning (research contribution) | Done |
 | 8 | MPC tracking vs. Pure Pursuit / Stanley | Done |
 | 9 | Full integration, validator, safe stop | Done |
-| 10 | Benchmarking, documentation | In progress (clean-checkout reproduction check) |
+| 10 | Benchmarking, documentation, clean-checkout reproduction check | Done |
 
 ## Packages
 
