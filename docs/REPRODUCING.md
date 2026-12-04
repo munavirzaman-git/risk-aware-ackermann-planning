@@ -116,5 +116,12 @@ Reads only `docs/results/*.csv`; writes `docs/figures/*.png` and `docs/results/k
 
 ## 6. Clean-checkout check (Phase 10 M3)
 
-Recorded in `docs/validation_log.md` once done: a fresh clone, built and tested by this guide only, with
-the bold rows of section 2 re-run and compared field by field with the committed files.
+```bash
+bash tools/clean_checkout_check.sh          # report: /tmp/av_clean_$USER/check_report.txt
+```
+
+Clones the repository from GitHub into a new folder, builds and tests it in a clean environment (only
+ROS and the CasADi libraries set up, nothing from an existing workspace), re-runs the bold rows of
+section 2 and compares them with the committed files field by field (`tools/compare_results.py`; only
+wall-clock timing columns are skipped), and regenerates `key_results.md`. `SKIP_BENCH=1` stops after the
+tests. The outcome is recorded in `docs/validation_log.md`.
