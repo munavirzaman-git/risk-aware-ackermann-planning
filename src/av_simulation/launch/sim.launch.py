@@ -33,6 +33,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photo  # noqa: E402  (Phase 10 media: optional photo materials and sky)
 import scenery  # noqa: E402  (Phase 10 media: optional, visual-only scenery)
 
 
@@ -74,7 +75,7 @@ def overview_camera(scenario, media_dir, rate):
     </model>"""
 
 
-def write_scenario_world(scenario, base_world, out_path, extra='', tex_dir=None):
+def write_scenario_world(scenario, base_world, out_path, extra='', tex_dir=None, assets=None):
     """Base world (physics, plugins, light, ground) + one static box model per obstacle (+ extra SDF).
     tex_dir set (scenery:=true): car-shaped / textured obstacle visuals + lot scenery; collisions unchanged."""
     with open(base_world) as f:
@@ -99,7 +100,8 @@ def write_scenario_world(scenario, base_world, out_path, extra='', tex_dir=None)
       </link>
     </model>""")
     if tex_dir:
-        extra += scenery.lot_scenery(scenario, tex_dir)
+        extra += scenery.lot_scenery(scenario, tex_dir, assets=assets)
+        sdf = photo.apply_sky(sdf, assets)
     sdf = sdf.replace('</world>', ''.join(models) + extra + '\n  </world>')
     with open(out_path, 'w') as f:
         f.write(sdf)
@@ -111,7 +113,7 @@ def load_road(path):
         return yaml.safe_load(f)['/**']['ros__parameters']['road']
 
 
-def write_road_world(road, base_world, out_path, tex_dir=None):
+def write_road_world(road, base_world, out_path, tex_dir=None, assets=None):
     """Base world + one static 'road' model (asphalt, edge lines, dashed lane lines; visual only)
     + one static box per obstacle. tex_dir set (scenery:=true): textured asphalt, car-shaped traffic and
     obstacle visuals, kerbs, pavement, trees, buildings, lamps; collisions and poses unchanged."""
@@ -141,8 +143,9 @@ def write_road_world(road, base_world, out_path, tex_dir=None):
         th = math.atan2(y1 - y0, x1 - x0)
         nx, ny = -math.sin(th), math.cos(th)
         mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
-        visuals.append(box(n, mx + nx * d_mid, my + ny * d_mid, 0.003, th, L + 0.15, width, 0.006,
-                           '0.25 0.25 0.27' if not tex_dir else '0.95 0.95 0.95', 'asphalt.png')); n += 1
+        if not (assets is not None and assets.has('asphalt')):
+            visuals.append(box(n, mx + nx * d_mid, my + ny * d_mid, 0.003, th, L + 0.15, width, 0.006,
+                               '0.25 0.25 0.27' if not tex_dir else '0.95 0.95 0.95', 'asphalt.png')); n += 1
         for d in (d_right, d_left):
             visuals.append(box(n, mx + nx * d, my + ny * d, 0.008, th, L + 0.15, 0.15, 0.006,
                                '0.95 0.95 0.95')); n += 1
@@ -152,6 +155,10 @@ def write_road_world(road, base_world, out_path, tex_dir=None):
                 visuals.append(box(n, mx + nx * d, my + ny * d, 0.008, th, L, 0.12, 0.006,
                                    '0.95 0.95 0.95')); n += 1
         s_acc += L
+    if assets is not None and assets.has('asphalt'):   # photo asphalt: one tiled mesh instead of boxes
+        path = photo.road_strip(f"{road.get('name', 'road')}_asphalt", xs, ys, d_right - 0.3, d_left + 0.3,
+                                0.006, 6.0)
+        visuals.append(photo.mesh_visual('asphalt', path, assets.material('asphalt'), cast_shadows=False))
     road_model = ('<model name="road"><static>true</static><link name="link">'
                   + ''.join(visuals) + '</link></model>')
     ob = road.get('obstacles', {})
@@ -199,7 +206,8 @@ def write_road_world(road, base_world, out_path, tex_dir=None):
       </link>
     </model>""")
     if tex_dir:
-        road_model += scenery.road_scenery(road, d_right, d_left, tex_dir)
+        road_model += scenery.road_scenery(road, d_right, d_left, tex_dir, assets=assets)
+        sdf = photo.apply_sky(sdf, assets)
     sdf = sdf.replace('</world>', road_model + ''.join(models) + '\n  </world>')
     with open(out_path, 'w') as f:
         f.write(sdf)
@@ -239,6 +247,8 @@ def generate_launch_description():
         actions = []
         tex_dir = (os.path.join(share, 'textures')
                    if LaunchConfiguration('scenery').perform(context) == 'true' else None)
+        assets = photo.Assets(os.path.expanduser(LaunchConfiguration('media_assets').perform(context))
+                              ) if tex_dir else None
         if scenario_file and road_file:
             raise RuntimeError('use either scenario:= (global planning) or road_scenario:= (local planning)')
         if road_file:
@@ -246,7 +256,7 @@ def generate_launch_description():
             road = load_road(road_file)
             world_path = write_road_world(
                 road, os.path.join(share, 'worlds', 'empty_test.sdf'),
-                os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"), tex_dir)
+                os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"), tex_dir, assets)
             start = tuple(float(v) for v in road['start'][:3])
             refine = LaunchConfiguration('refine').perform(context)
             policy = LaunchConfiguration('margin_policy').perform(context)
@@ -318,7 +328,7 @@ def generate_launch_description():
                 os.path.join(tempfile.gettempdir(), f"av_scenario_{sc['name']}.sdf"),
                 overview_camera(sc, LaunchConfiguration('media_dir').perform(context),
                                 LaunchConfiguration('media_rate').perform(context)) if media else '',
-                tex_dir)
+                tex_dir, assets)
             start = tuple(float(v) for v in sc['start'])
             follow = LaunchConfiguration('follow_global_path').perform(context) == 'true'
             actions.append(Node(
@@ -428,6 +438,9 @@ def generate_launch_description():
         DeclareLaunchArgument('scenery', default_value='false',
                               description='Phase 10 media: car-shaped traffic, textured road, kerbs, trees, '
                                           'buildings (visual only; collisions and poses unchanged)'),
+        DeclareLaunchArgument('media_assets', default_value='',
+                              description='with scenery:=true: folder from tools/fetch_media_assets.py (CC0 '
+                                          'photo textures and sky); empty = procedural textures only'),
         DeclareLaunchArgument('media_cameras', default_value='false',
                               description='Phase 10: chase + top-down cameras saving frames (README media)'),
         DeclareLaunchArgument('media_dir', default_value='/tmp/av_media',

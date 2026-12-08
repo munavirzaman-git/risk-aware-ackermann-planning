@@ -10,7 +10,10 @@ so there is nothing third-party to license.
 """
 
 import math
+import os
 import random
+
+import photo
 
 # ------------------------------------------------------------------------------------------ materials
 
@@ -48,6 +51,7 @@ CAR_COLORS = ['0.75 0.08 0.08', '0.12 0.22 0.55', '0.85 0.85 0.87', '0.15 0.15 0
 GLASS = color('0.10 0.13 0.17')
 TRIM = color('0.06 0.06 0.06')
 TYRE = color('0.04 0.04 0.04')
+GRASS_TINT = '0.78 1.0 0.62'      # the CC0 grass photo is dry and olive; diffuse tint multiplies the photo
 RIM = color('0.62 0.62 0.64')
 
 
@@ -149,12 +153,18 @@ def tree(name, x, y, rng):
     return s
 
 
-def building(name, x, y, yaw, rng, tex_dir):
+def building(name, x, y, yaw, rng, tex_dir, assets=None, mesh_prefix=''):
     w, d, h = rng.uniform(12, 24), rng.uniform(10, 16), rng.uniform(7, 16)
     tex = rng.choice(['facade_a', 'facade_b', 'facade_c'])
+    roof = vbox(f'{name}_roof', x, y, h + 0.15, yaw, f'{w + 0.3} {d + 0.3} 0.3', color('0.42 0.42 0.44'))
+    # photo walls only for a real facade (with windows); a plain wall photo looked worse than the
+    # generated facades (grey boxes), so painted plaster etc. are not used
+    # concrete_tile_facade rendered the walls black (2026-12-08): photo walls only on request
+    if (assets is not None and assets.has('facade') and os.environ.get('AV_MEDIA_PHOTO_FACADE') == '1'):
+        path = photo.building_walls(f'{mesh_prefix}{name}', x, y, yaw, w, d, h, 6.0, 6.0)
+        return photo.mesh_visual(f'{name}_walls', path, assets.material('facade')) + roof
     return (vbox(f'{name}_walls', x, y, 0.5 * h, yaw, f'{w} {d} {h}',
-                 textured(f'{tex_dir}/{tex}.png', roughness=0.8))
-            + vbox(f'{name}_roof', x, y, h + 0.15, yaw, f'{w + 0.3} {d + 0.3} 0.3', color('0.42 0.42 0.44')))
+                 textured(f'{tex_dir}/{tex}.png', roughness=0.8)) + roof)
 
 
 def lamp(name, x, y, yaw_to_road):
@@ -166,15 +176,30 @@ def lamp(name, x, y, yaw_to_road):
                    color('0.9 0.9 0.8', emissive='0.5 0.5 0.4')))
 
 
-def road_scenery(road, d_right, d_left, tex_dir, seed=3):
-    """Kerbs, pavement, trees, buildings and street lamps along a road (one static model, visual only)."""
+def road_scenery(road, d_right, d_left, tex_dir, seed=3, assets=None):
+    """Kerbs, pavement, trees, buildings and street lamps along a road (one static model, visual only).
+    assets (photo.Assets): photo materials where downloaded (pavement and grass as tiled meshes)."""
     xs, ys = road['x'], road['y']
     rng = random.Random(seed)
     pts = _polyline(xs, ys)
-    kerb_mat = textured(f'{tex_dir}/concrete.png', '0.95 0.95 0.95')
+    photo_ok = (lambda k: assets is not None and assets.has(k))
+    pre = f"{road.get('name', 'road')}_"
+    kerb_mat = (assets.material('concrete', '0.95 0.95 0.95', normal=False) if photo_ok('concrete') else
+                textured(f'{tex_dir}/concrete.png', '0.95 0.95 0.95'))
     pave_mat = textured(f'{tex_dir}/concrete.png', '0.80 0.80 0.80')
     edge_r, edge_l = d_right - 0.3, d_left + 0.3          # road surface edges (road model: +-0.3 m shoulder)
     v, n = [], 0
+    if photo_ok('pavement'):
+        for side, edge, sgn in (('r', edge_r, -1), ('l', edge_l, 1)):
+            path = photo.kerbed_strip(f'{pre}pavement_{side}', xs, ys, edge + sgn * 0.25, edge + sgn * 2.85, 0.12, 2.0)
+            v.append(photo.mesh_visual(f'pavement_{side}', path, assets.material('pavement')))
+    if photo_ok('grass'):
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        path = photo.ground_quad(f'{pre}grass', 0.5 * (x0 + x1), 0.5 * (y0 + y1), x1 - x0 + 300, y1 - y0 + 300,
+                                 0.002, 4.0)
+        v.append(photo.mesh_visual('grass', path, assets.material('grass', GRASS_TINT, normal=False),
+                                   cast_shadows=False))
+
     step = max(1, int(round(4.0 / max(1e-6, math.hypot(xs[1] - xs[0], ys[1] - ys[0])))))
     idx = list(range(0, len(xs) - 1, step))
     heads = [math.atan2(ys[min(i + step, len(xs) - 1)] - ys[i], xs[min(i + step, len(xs) - 1)] - xs[i]) for i in idx]
@@ -189,8 +214,10 @@ def road_scenery(road, d_right, d_left, tex_dir, seed=3):
         nx, ny = -math.sin(th), math.cos(th)
         mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
         for sgn, edge in ((-1, edge_r), (1, edge_l)):
-            for d, wdt, hgt, mat in ((edge + sgn * 0.125, 0.25, 0.14, kerb_mat),
-                                     (edge + sgn * 1.55, 2.6, 0.12, pave_mat)):
+            parts = [(edge + sgn * 0.125, 0.25, 0.14, kerb_mat)]
+            if not photo_ok('pavement'):
+                parts.append((edge + sgn * 1.55, 2.6, 0.12, pave_mat))
+            for d, wdt, hgt, mat in parts:
                 extra = 0.3 + 1.2 * abs(d) * dth   # overlap so curved kerbs and pavement show no gaps
                 v.append(vbox(f'k{n}', mx + nx * d, my + ny * d, 0.5 * hgt, th, f'{L + extra} {wdt} {hgt}', mat))
                 n += 1
@@ -222,14 +249,14 @@ def road_scenery(road, d_right, d_left, tex_dir, seed=3):
                     d = sgn * (half + rng.uniform(22.0, 34.0))
                     bx, by = xs[i] + nx * d, ys[i] + ny * d
                     if _clear_of(pts, bx, by, half + 16.0):
-                        v.append(building(f'b{n}', bx, by, th, rng, tex_dir))
+                        v.append(building(f'b{n}', bx, by, th, rng, tex_dir, assets, pre))
                         n += 1
             next_bld += rng.uniform(28.0, 45.0)
     return ('<model name="scenery"><static>true</static><link name="link">'
             + ''.join(v) + '</link></model>')
 
 
-def lot_scenery(scenario, tex_dir, rear_overhang=0.9, seed=5):
+def lot_scenery(scenario, tex_dir, rear_overhang=0.9, seed=5, assets=None):
     """Parking lot / yard: asphalt pad over the map, bay lines around car-sized obstacles and the goal,
     trees and buildings around the edge (visual only)."""
     m = scenario['map']
@@ -237,7 +264,16 @@ def lot_scenery(scenario, tex_dir, rear_overhang=0.9, seed=5):
     cx, cy = ox + 0.5 * W, oy + 0.5 * H
     rng = random.Random(seed)
     white = color('0.92 0.92 0.90')
-    v = [vbox('pad', cx, cy, 0.002, 0, f'{W + 6} {H + 6} 0.004', textured(f'{tex_dir}/asphalt.png'))]
+    pre = f"{scenario.get('name', 'lot')}_"
+    if assets is not None and assets.has('asphalt'):
+        v = [photo.mesh_visual('pad', photo.ground_quad(f'{pre}pad', cx, cy, W + 6, H + 6, 0.004, 5.0),
+                               assets.material('asphalt'), cast_shadows=False)]
+    else:
+        v = [vbox('pad', cx, cy, 0.002, 0, f'{W + 6} {H + 6} 0.004', textured(f'{tex_dir}/asphalt.png'))]
+    if assets is not None and assets.has('grass'):
+        v.append(photo.mesh_visual('grass', photo.ground_quad(f'{pre}grass', cx, cy, W + 160, H + 160, 0.002, 4.0),
+                                   assets.material('grass', GRASS_TINT, normal=False), cast_shadows=False))
+
     ob = scenario['obstacles']
     bays = [(x, y, yaw, L, w) for x, y, yaw, L, w in zip(ob['x'], ob['y'], ob['yaw'], ob['length'], ob['width'])
             if is_car_sized(L, w)]
@@ -267,6 +303,6 @@ def lot_scenery(scenario, tex_dir, rear_overhang=0.9, seed=5):
             x, y = ox + W + off, oy + t * H
         v.append(tree(f't{k}', x, y, rng))
     for k, (x, y) in enumerate(((ox - 24, cy), (ox + W + 24, cy), (cx, oy + H + 26), (cx, oy - 26))):
-        v.append(building(f'b{k}', x, y, 0.0 if k >= 2 else math.pi / 2, rng, tex_dir))
+        v.append(building(f'b{k}', x, y, 0.0 if k >= 2 else math.pi / 2, rng, tex_dir, assets, pre))
     return ('<model name="scenery"><static>true</static><link name="link">'
             + ''.join(v) + '</link></model>')

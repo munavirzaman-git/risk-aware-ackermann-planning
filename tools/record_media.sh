@@ -21,7 +21,10 @@ cd "$WS" || exit 1
 #   SCENERY=true  car-shaped traffic, textured road, kerbs, trees, buildings (sim.launch.py scenery:=)
 #   VISUAL=mesh   the Prius Hybrid mesh (Open Robotics, CC0 1.0), default when generated locally;
 #   VISUAL=styled car-shaped ego built from primitives (default without the mesh)
+#   ASSETS=DIR    CC0 photo textures + sky from tools/fetch_media_assets.py (default $WS/media_assets if it
+#                 exists; empty = procedural textures)
 SCENERY=${SCENERY:-true}
+ASSETS=${ASSETS-$([ -d "$WS/media_assets" ] && echo "$WS/media_assets")}
 if [ -f src/av_description/meshes/prius_hybrid/ATTRIBUTION.md ]; then VISUAL=${VISUAL:-mesh}; else VISUAL=${VISUAL:-styled}; fi
 command -v ffmpeg > /dev/null || { echo "ERROR: ffmpeg not found (sudo apt install ffmpeg, or a static build in ~/bin)"; exit 1; }
 exec 9> "/tmp/av_phase9_validation_${USER}.lock"   # shared with the validation scripts: one Gazebo at a time
@@ -84,6 +87,7 @@ for clip in $CLIPS; do
   setsid ros2 launch av_simulation sim.launch.py "$scen_arg" rviz:=false gui:=false \
     model_delay:=0.0 model_speed_tau:=0.0 pose_age_compensation:=true \
     media_cameras:=true media_dir:="$out" media_rate:="$RATE" scenery:="$SCENERY" visual:="$VISUAL" \
+    media_assets:="$ASSETS" \
     $args > "$out/launch.log" 2>&1 9>&- &
   LPID=$!
   # Gazebo renders a camera only while something subscribes to its topic (saving frames alone does not
@@ -128,7 +132,7 @@ PY
   # side by side; RATE frames per second of simulation time -> played back in real time
   ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/$view/%06d.$ext" \
     -filter_complex "[0][1]hstack=inputs=2[v]" -map "[v]" -frames:v "$n" \
-    -r "$RATE" -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p "docs/media/${clip}.mp4"
+    -r "$RATE" -c:v libx264 -preset veryfast -crf "${CRF:-26}" -pix_fmt yuv420p "docs/media/${clip}.mp4"
   # GIF: the key moment only, real time (a whole run would be tens of MB)
   last=$(( n / RATE )); [ "$w0" -ge "$last" ] && w0=0
   [ $(( w0 + wlen )) -gt "$last" ] && wlen=$(( last - w0 ))
