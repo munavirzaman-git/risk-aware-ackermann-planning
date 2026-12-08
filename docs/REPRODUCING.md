@@ -16,7 +16,7 @@ Run times below are the measured ones there; *not timed* means no run time was r
   CasADi's IPOPT plugin and METIS under `~/opt` themselves and set `LD_LIBRARY_PATH`.
 - Python 3 with `numpy`, `matplotlib`, `pyyaml` (analysis scripts and figures).
 - Optional: the Prius visual mesh (`src/av_description/meshes/README.md`). It is not in the repository
-  (licence unconfirmed); without it the vehicle renders as boxes and cylinders. Collision geometry and
+  (generated locally; the Fuel model is CC0 1.0); without it the vehicle renders as boxes and cylinders. Collision geometry and
   every result are identical either way.
 
 ## 1. Build and unit tests

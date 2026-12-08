@@ -19,10 +19,10 @@ GIF_FPS=${GIF_FPS:-12}   # 12 fps, 96 colours, no dither: textured scenery made 
 cd "$WS" || exit 1
 # Look of the clips (visual only; planner, controller and collisions are the same either way):
 #   SCENERY=true  car-shaped traffic, textured road, kerbs, trees, buildings (sim.launch.py scenery:=)
-#   VISUAL=styled car-shaped ego built from primitives (no third-party mesh); VISUAL=mesh needs the
-#                 locally generated Prius meshes (licence unconfirmed, not for publishing)
+#   VISUAL=mesh   the Prius Hybrid mesh (Open Robotics, CC0 1.0), default when generated locally;
+#   VISUAL=styled car-shaped ego built from primitives (default without the mesh)
 SCENERY=${SCENERY:-true}
-VISUAL=${VISUAL:-styled}
+if [ -f src/av_description/meshes/prius_hybrid/ATTRIBUTION.md ]; then VISUAL=${VISUAL:-mesh}; else VISUAL=${VISUAL:-styled}; fi
 command -v ffmpeg > /dev/null || { echo "ERROR: ffmpeg not found (sudo apt install ffmpeg, or a static build in ~/bin)"; exit 1; }
 exec 9> "/tmp/av_phase9_validation_${USER}.lock"   # shared with the validation scripts: one Gazebo at a time
 # (background processes below get `9>&-`: a leftover child holding the lock blocked the next run)
