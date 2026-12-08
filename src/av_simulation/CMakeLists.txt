@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.8)
 project(av_simulation)
 find_package(ament_cmake REQUIRED)
-install(DIRECTORY launch worlds config rviz scenarios road_scenarios traffic_scenarios DESTINATION share/${PROJECT_NAME})
+install(DIRECTORY launch worlds config rviz scenarios road_scenarios traffic_scenarios textures DESTINATION share/${PROJECT_NAME})
 install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py
   scripts/steering_step_test.py
   scripts/actuator_id_test.py scripts/road_run_monitor.py

@@ -16,6 +16,7 @@ TF tree:  map -> odom -> base_link -> {chassis, wheels, sensors}
 
 import math
 import os
+import sys
 import tempfile
 
 import yaml
@@ -30,6 +31,9 @@ from launch.substitutions import Command, LaunchConfiguration, PathJoinSubstitut
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackagePrefix, FindPackageShare
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import scenery  # noqa: E402  (Phase 10 media: optional, visual-only scenery)
 
 
 def load_scenario(path):
@@ -70,8 +74,9 @@ def overview_camera(scenario, media_dir, rate):
     </model>"""
 
 
-def write_scenario_world(scenario, base_world, out_path, extra=''):
-    """Base world (physics, plugins, light, ground) + one static box model per obstacle (+ extra SDF)."""
+def write_scenario_world(scenario, base_world, out_path, extra='', tex_dir=None):
+    """Base world (physics, plugins, light, ground) + one static box model per obstacle (+ extra SDF).
+    tex_dir set (scenery:=true): car-shaped / textured obstacle visuals + lot scenery; collisions unchanged."""
     with open(base_world) as f:
         sdf = f.read()
     ob = scenario['obstacles']
@@ -79,18 +84,22 @@ def write_scenario_world(scenario, base_world, out_path, extra=''):
     for i, (x, y, yaw, length, width, height) in enumerate(zip(
             ob['x'], ob['y'], ob['yaw'], ob['length'], ob['width'], ob['height'])):
         size = f'{length} {width} {height}'
+        visual = (scenery.obstacle_visuals(i, length, width, height, tex_dir) if tex_dir else
+                  f"""<visual name="visual">
+          <geometry><box><size>{size}</size></box></geometry>
+          <material><ambient>0.55 0.55 0.6 1</ambient><diffuse>0.55 0.55 0.6 1</diffuse></material>
+        </visual>""")
         models.append(f"""
     <model name="obstacle_{i}">
       <static>true</static>
       <pose>{x} {y} {0.5 * height} 0 0 {yaw}</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>{size}</size></box></geometry></collision>
-        <visual name="visual">
-          <geometry><box><size>{size}</size></box></geometry>
-          <material><ambient>0.55 0.55 0.6 1</ambient><diffuse>0.55 0.55 0.6 1</diffuse></material>
-        </visual>
+        {visual}
       </link>
     </model>""")
+    if tex_dir:
+        extra += scenery.lot_scenery(scenario, tex_dir)
     sdf = sdf.replace('</world>', ''.join(models) + extra + '\n  </world>')
     with open(out_path, 'w') as f:
         f.write(sdf)
@@ -102,9 +111,10 @@ def load_road(path):
         return yaml.safe_load(f)['/**']['ros__parameters']['road']
 
 
-def write_road_world(road, base_world, out_path):
+def write_road_world(road, base_world, out_path, tex_dir=None):
     """Base world + one static 'road' model (asphalt, edge lines, dashed lane lines; visual only)
-    + one static box per obstacle."""
+    + one static box per obstacle. tex_dir set (scenery:=true): textured asphalt, car-shaped traffic and
+    obstacle visuals, kerbs, pavement, trees, buildings, lamps; collisions and poses unchanged."""
     with open(base_world) as f:
         sdf = f.read()
     xs, ys = road['x'], road['y']
@@ -113,10 +123,11 @@ def write_road_world(road, base_world, out_path):
     d_mid = 0.5 * (d_right + d_left)
     width = d_left - d_right + 0.6
 
-    def box(i, x, y, z, yaw, length, w, h, rgb):
+    def box(i, x, y, z, yaw, length, w, h, rgb, tex=None):
+        mat = (scenery.textured(f'{tex_dir}/{tex}', rgb) if tex and tex_dir else
+               f'<material><ambient>{rgb} 1</ambient><diffuse>{rgb} 1</diffuse></material>')
         return (f'<visual name="v{i}"><pose>{x} {y} {z} 0 0 {yaw}</pose>'
-                f'<geometry><box><size>{length} {w} {h}</size></box></geometry>'
-                f'<material><ambient>{rgb} 1</ambient><diffuse>{rgb} 1</diffuse></material></visual>')
+                f'<geometry><box><size>{length} {w} {h}</size></box></geometry>{mat}</visual>')
 
     visuals, n = [], 0
     step = max(1, int(round(4.0 / max(1e-6, math.hypot(xs[1] - xs[0], ys[1] - ys[0])))))
@@ -131,7 +142,7 @@ def write_road_world(road, base_world, out_path):
         nx, ny = -math.sin(th), math.cos(th)
         mx, my = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
         visuals.append(box(n, mx + nx * d_mid, my + ny * d_mid, 0.003, th, L + 0.15, width, 0.006,
-                           '0.25 0.25 0.27')); n += 1
+                           '0.25 0.25 0.27' if not tex_dir else '0.95 0.95 0.95', 'asphalt.png')); n += 1
         for d in (d_right, d_left):
             visuals.append(box(n, mx + nx * d, my + ny * d, 0.008, th, L + 0.15, 0.15, 0.006,
                                '0.95 0.95 0.95')); n += 1
@@ -149,16 +160,18 @@ def write_road_world(road, base_world, out_path):
                                                       ob.get('yaw', []), ob.get('length', []),
                                                       ob.get('width', []), ob.get('height', []))):
         size = f'{length} {w} {h}'
+        visual = (scenery.obstacle_visuals(i, length, w, h, tex_dir) if tex_dir else
+                  f"""<visual name="visual">
+          <geometry><box><size>{size}</size></box></geometry>
+          <material><ambient>0.8 0.3 0.2 1</ambient><diffuse>0.8 0.3 0.2 1</diffuse></material>
+        </visual>""")
         models.append(f"""
     <model name="obstacle_{i}">
       <static>true</static>
       <pose>{x} {y} {0.5 * h} 0 0 {yaw}</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>{size}</size></box></geometry></collision>
-        <visual name="visual">
-          <geometry><box><size>{size}</size></box></geometry>
-          <material><ambient>0.8 0.3 0.2 1</ambient><diffuse>0.8 0.3 0.2 1</diffuse></material>
-        </visual>
+        {visual}
       </link>
     </model>""")
     tr = road.get('traffic', {})
@@ -171,18 +184,22 @@ def write_road_world(road, base_world, out_path):
         d = float(lane) * lw
         x, y = xs0[k] - math.sin(th) * d, ys0[k] + math.cos(th) * d
         size = f'{length} {w} 1.5'
+        visual = (scenery.car_visuals(length, w, scenery.CAR_COLORS[i % len(scenery.CAR_COLORS)], -0.75)
+                  if tex_dir else f"""<visual name="visual">
+          <geometry><box><size>{size}</size></box></geometry>
+          <material><ambient>0.2 0.45 0.9 1</ambient><diffuse>0.2 0.45 0.9 1</diffuse></material>
+        </visual>""")
         models.append(f"""
     <model name="traffic_{i}">
       <static>true</static>
       <pose>{x} {y} 0.75 0 0 {th}</pose>
       <link name="link">
         <collision name="collision"><geometry><box><size>{size}</size></box></geometry></collision>
-        <visual name="visual">
-          <geometry><box><size>{size}</size></box></geometry>
-          <material><ambient>0.2 0.45 0.9 1</ambient><diffuse>0.2 0.45 0.9 1</diffuse></material>
-        </visual>
+        {visual}
       </link>
     </model>""")
+    if tex_dir:
+        road_model += scenery.road_scenery(road, d_right, d_left, tex_dir)
     sdf = sdf.replace('</world>', road_model + ''.join(models) + '\n  </world>')
     with open(out_path, 'w') as f:
         f.write(sdf)
@@ -220,6 +237,8 @@ def generate_launch_description():
         base_world = os.path.join(share, 'worlds', LaunchConfiguration('world').perform(context))
         start = (0.0, 0.0, 0.0)
         actions = []
+        tex_dir = (os.path.join(share, 'textures')
+                   if LaunchConfiguration('scenery').perform(context) == 'true' else None)
         if scenario_file and road_file:
             raise RuntimeError('use either scenario:= (global planning) or road_scenario:= (local planning)')
         if road_file:
@@ -227,7 +246,7 @@ def generate_launch_description():
             road = load_road(road_file)
             world_path = write_road_world(
                 road, os.path.join(share, 'worlds', 'empty_test.sdf'),
-                os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"))
+                os.path.join(tempfile.gettempdir(), f"av_road_{road['name']}.sdf"), tex_dir)
             start = tuple(float(v) for v in road['start'][:3])
             refine = LaunchConfiguration('refine').perform(context)
             policy = LaunchConfiguration('margin_policy').perform(context)
@@ -298,7 +317,8 @@ def generate_launch_description():
                 sc, os.path.join(share, 'worlds', 'empty_test.sdf'),
                 os.path.join(tempfile.gettempdir(), f"av_scenario_{sc['name']}.sdf"),
                 overview_camera(sc, LaunchConfiguration('media_dir').perform(context),
-                                LaunchConfiguration('media_rate').perform(context)) if media else '')
+                                LaunchConfiguration('media_rate').perform(context)) if media else '',
+                tex_dir)
             start = tuple(float(v) for v in sc['start'])
             follow = LaunchConfiguration('follow_global_path').perform(context) == 'true'
             actions.append(Node(
@@ -405,6 +425,9 @@ def generate_launch_description():
                               description='Phase 10: with scenario:=, send the goal and drive the Hybrid A* '
                                           'path (planned with a 10 % steering reserve)'),
         DeclareLaunchArgument('media_rate', default_value='20', description='Phase 10: media camera rate'),
+        DeclareLaunchArgument('scenery', default_value='false',
+                              description='Phase 10 media: car-shaped traffic, textured road, kerbs, trees, '
+                                          'buildings (visual only; collisions and poses unchanged)'),
         DeclareLaunchArgument('media_cameras', default_value='false',
                               description='Phase 10: chase + top-down cameras saving frames (README media)'),
         DeclareLaunchArgument('media_dir', default_value='/tmp/av_media',

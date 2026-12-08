@@ -3,18 +3,26 @@
 # Each clip: one scenario launched headless with two cameras following the car (chase + top-down,
 # av_description media_cameras:=true), frames saved by Gazebo, then encoded with ffmpeg into
 #   docs/media/<clip>.mp4    chase | top side by side, the whole run, REAL TIME, 20 fps (H.264)
-#   docs/media/<clip>.gif    the clip's key moment (window per clip below), real time, 15 fps
+#   docs/media/<clip>.gif    the clip's key moment (window per clip below), real time, 12 fps
 #   docs/media/<clip>.jpg    one still (top view) in the middle of that window
 # (first version: 10 fps frames played at 4x in the GIF, i.e. one frame per 0.4 s: fast and jerky)
 # Usage:  bash tools/record_media.sh                       (all clips below, ~15-20 min)
 #         CLIPS="cut_in" bash tools/record_media.sh        (selected clips)
+#         GIF_ONLY=1 bash tools/record_media.sh            (re-encode GIFs from docs/media/*.mp4)
 # Needs ffmpeg. Frames are kept in /tmp/av_media_$USER/<clip>/ only with KEEP_FRAMES=1.
 WS=${WS:-$HOME/autonomous_vehicle_ws}
 CLIPS=${CLIPS:-"cut_in overtake hard_brake safe_stop parking u_turn"}
 KEEP_FRAMES=${KEEP_FRAMES:-0}
 RATE=${RATE:-20}       # camera frames per second of simulation
-GIF_FPS=${GIF_FPS:-15}
+GIF_WIDTH=${GIF_WIDTH:-720}   # chase | top side by side; 900 px with scenery gave 6-14 MB GIFs
+GIF_FPS=${GIF_FPS:-12}   # 12 fps, 96 colours, no dither: textured scenery made 15 fps GIFs ~16 MB
 cd "$WS" || exit 1
+# Look of the clips (visual only; planner, controller and collisions are the same either way):
+#   SCENERY=true  car-shaped traffic, textured road, kerbs, trees, buildings (sim.launch.py scenery:=)
+#   VISUAL=styled car-shaped ego built from primitives (no third-party mesh); VISUAL=mesh needs the
+#                 locally generated Prius meshes (licence unconfirmed, not for publishing)
+SCENERY=${SCENERY:-true}
+VISUAL=${VISUAL:-styled}
 command -v ffmpeg > /dev/null || { echo "ERROR: ffmpeg not found (sudo apt install ffmpeg, or a static build in ~/bin)"; exit 1; }
 exec 9> "/tmp/av_phase9_validation_${USER}.lock"   # shared with the validation scripts: one Gazebo at a time
 # (background processes below get `9>&-`: a leftover child holding the lock blocked the next run)
@@ -52,6 +60,14 @@ for clip in $CLIPS; do
   IFS='|' read -r file args w0 wlen <<< "$def"
   if [ -n "${WINDOW:-}" ]; then read -r w0 wlen <<< "$WINDOW"; fi
   if [[ "$file" == */scenarios/* ]]; then kind=scenario; view=overview; else kind=road; view=top; fi
+  if [ "${GIF_ONLY:-0}" = 1 ]; then   # re-encode the GIF from the committed MP4 (no simulation)
+    [ -f "docs/media/${clip}.mp4" ] || { echo "--- $clip: no docs/media/${clip}.mp4"; continue; }
+    ffmpeg -loglevel error -y -i "docs/media/${clip}.mp4" -filter_complex \
+      "trim=start=${w0}:duration=${wlen},setpts=PTS-STARTPTS,fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none" \
+      "docs/media/${clip}.gif"
+    echo "--- $clip: GIF from MP4 ${w0}-$(( w0 + wlen )) s: $(du -h "docs/media/${clip}.gif" | cut -f1)"
+    continue
+  fi
   out="$FR/$clip"; rm -rf "$out"; mkdir -p "$out/chase" "$out/$view"
   echo "--- $clip: $(basename "$file") $args"
   pkill -u "$USER" -f "gz sim" 2>/dev/null; sleep 2
@@ -67,7 +83,8 @@ for clip in $CLIPS; do
   # shellcheck disable=SC2086
   setsid ros2 launch av_simulation sim.launch.py "$scen_arg" rviz:=false gui:=false \
     model_delay:=0.0 model_speed_tau:=0.0 pose_age_compensation:=true \
-    media_cameras:=true media_dir:="$out" media_rate:="$RATE" $args > "$out/launch.log" 2>&1 9>&- &
+    media_cameras:=true media_dir:="$out" media_rate:="$RATE" scenery:="$SCENERY" visual:="$VISUAL" \
+    $args > "$out/launch.log" 2>&1 9>&- &
   LPID=$!
   # Gazebo renders a camera only while something subscribes to its topic (saving frames alone does not
   # count: first attempt saved 0 frames). A ROS bridge for the two image topics is that subscriber.
@@ -116,7 +133,7 @@ PY
   last=$(( n / RATE )); [ "$w0" -ge "$last" ] && w0=0
   [ $(( w0 + wlen )) -gt "$last" ] && wlen=$(( last - w0 ))
   ffmpeg -loglevel error -y -framerate "$RATE" -i "$out/chase/%06d.$ext" -framerate "$RATE" -i "$out/$view/%06d.$ext" \
-    -filter_complex "[0][1]hstack=inputs=2,trim=start=${w0}:duration=${wlen},setpts=PTS-STARTPTS,fps=${GIF_FPS},scale=900:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+    -filter_complex "[0][1]hstack=inputs=2,trim=start=${w0}:duration=${wlen},setpts=PTS-STARTPTS,fps=${GIF_FPS},scale=${GIF_WIDTH}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none" \
     "docs/media/${clip}.gif"
   still=$(( (w0 * 2 + wlen) * RATE / 2 )); [ "$still" -ge "$n_top" ] && still=$(( n_top / 2 ))
   ffmpeg -loglevel error -y -i "$out/$view/$(printf '%06d' "$still").$ext" -q:v 3 "docs/media/${clip}.jpg"
