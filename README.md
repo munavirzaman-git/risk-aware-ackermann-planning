@@ -62,6 +62,25 @@ The Hybrid A\* paths are driven by `global_path_follower.py` (added in Phase 10;
 displayed them), with the paths planned at 90 % of full steering lock: at full lock the follower had no
 steering left to correct errors.
 
+### Same stack in CARLA
+
+The planner, the validator and the MPC also run unchanged in **CARLA 0.9.16** (`simulator:=carla`, Phase 11):
+[`carla_bridge.py`](src/av_simulation/scripts/carla_bridge.py) replaces Gazebo (synchronous CARLA, CARLA's
+own Prius, scripted traffic mirrored onto CARLA vehicles) and
+[`make_carla_scenarios.py`](tools/carla/make_carla_scenarios.py) maps the road scenarios onto a 720 m
+two-lane section of the Town04 highway (a bend, minimum radius 180 m). Perception is still ground truth
+plus noise. One run each, all with 0 collisions and no safety veto: overtake 0.60 m closest
+(Gazebo 0.60 m), cut-in 1.63 m; behind the hard-braking car it stops 1.34 m back but, unlike in Gazebo,
+does not pass afterwards (open, see [`docs/validation_log.md`](docs/validation_log.md)). Porting found a
+real gap: the planner did not check jerk, the validator does, and on a curved road the planner emitted
+plans the validator vetoed; the planner now applies the validator's jerk test (on under CARLA).
+
+![CARLA cut-in](docs/media/carla_cut_in.gif)
+
+![CARLA overtake](docs/media/carla_overtake.gif)
+
+![CARLA hard brake](docs/media/carla_hard_brake.gif)
+
 ## Key results
 
 **1. Risk-aware margins: as collision-free as worst-case, nearly as fast as nominal.** 3 margin policies x
