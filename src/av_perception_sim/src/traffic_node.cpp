@@ -173,6 +173,9 @@ private:
       p->mutable_orientation()->set_z(std::sin(0.5 * w.z()));
       p->mutable_orientation()->set_w(std::cos(0.5 * w.z()));
     }
+    if (world_.empty()) {   // CARLA (simulator:=carla): carla_bridge.py mirrors /traffic/ground_truth
+      return;
+    }
     gz::msgs::Boolean rep;
     bool result = false;
     if (!gz_.Request("/world/" + world_ + "/set_pose_vector", req, 100, rep, result) || !result) {

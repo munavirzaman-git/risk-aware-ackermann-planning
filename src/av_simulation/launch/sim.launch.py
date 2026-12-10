@@ -251,6 +251,10 @@ def generate_launch_description():
                               ) if tex_dir else None
         if scenario_file and road_file:
             raise RuntimeError('use either scenario:= (global planning) or road_scenario:= (local planning)')
+        carla = LaunchConfiguration('simulator').perform(context) == 'carla'
+        if carla and not road_file:
+            raise RuntimeError('simulator:=carla needs road_scenario:= (a CARLA scenario from '
+                               'tools/carla/make_carla_scenarios.py)')
         if road_file:
             road_file = os.path.abspath(os.path.expanduser(road_file))
             road = load_road(road_file)
@@ -317,7 +321,7 @@ def generate_launch_description():
                     package='av_perception_sim', executable='traffic_node', output='screen',
                     remappings=[('/perception/predicted_objects', '/perception/predicted_objects_raw')]
                     if fault else [],
-                    parameters=[road_file, sim_time, {'gazebo_world': 'empty_test',
+                    parameters=[road_file, sim_time, {'gazebo_world': '' if carla else 'empty_test',
                                 'ca_when_braking': LaunchConfiguration('ca_when_braking').perform(context) == 'true'}]))
         elif scenario_file:
             scenario_file = os.path.abspath(os.path.expanduser(scenario_file))
@@ -341,6 +345,15 @@ def generate_launch_description():
                     parameters=[vehicle_params, scenario_file, sim_time]))
         else:
             world_path = base_world
+        if carla:   # CARLA replaces Gazebo: the bridge owns the clock, the ego Prius and the traffic actors
+            actions.append(Node(
+                package='av_simulation', executable='carla_bridge.py', output='screen',
+                parameters=[{'road_file': road_file,
+                             'carla_host': LaunchConfiguration('carla_host').perform(context),
+                             'carla_port': int(LaunchConfiguration('carla_port').perform(context)),
+                             'media_dir': LaunchConfiguration('media_dir').perform(context)
+                             if LaunchConfiguration('media_cameras').perform(context) == 'true' else ''}]))
+            return actions
         actions.insert(0, IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
                 PathJoinSubstitution([FindPackageShare('ros_gz_sim'), 'launch', 'gz_sim.launch.py'])),
@@ -362,19 +375,20 @@ def generate_launch_description():
         parameters=[{'robot_description': robot_description}, sim_time],
     )
 
+    on_gazebo = IfCondition(PythonExpression(["'", LaunchConfiguration('simulator'), "' == 'gazebo'"]))
     bridge = Node(
-        package='ros_gz_bridge', executable='parameter_bridge', output='screen',
+        package='ros_gz_bridge', executable='parameter_bridge', output='screen', condition=on_gazebo,
         parameters=[{'config_file': PathJoinSubstitution([sim_share, 'config', 'bridge.yaml'])},
                     sim_time],
     )
 
     vehicle_interface = Node(
-        package='av_vehicle_interface', executable='vehicle_interface_node', output='screen',
+        package='av_vehicle_interface', executable='vehicle_interface_node', output='screen', condition=on_gazebo,
         parameters=[vehicle_params, sim_time, {'rate_hz': 500.0}],
     )
 
     wheel_odometry = Node(
-        package='av_state_estimation', executable='wheel_odometry_node', output='screen',
+        package='av_state_estimation', executable='wheel_odometry_node', output='screen', condition=on_gazebo,
         parameters=[vehicle_params, se_params, sim_time],
     )
 
@@ -400,6 +414,10 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
+        DeclareLaunchArgument('simulator', default_value='gazebo',
+                              description="'gazebo' or 'carla' (road scenarios; CARLA server must be running)"),
+        DeclareLaunchArgument('carla_host', default_value='localhost'),
+        DeclareLaunchArgument('carla_port', default_value='2000'),
         DeclareLaunchArgument('world', default_value='empty_test.sdf',
                               description='World file in av_simulation/worlds'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz2'),

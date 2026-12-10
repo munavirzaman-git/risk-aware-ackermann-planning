@@ -581,6 +581,13 @@ FrenetPlanResult FrenetPlanner::plan(
             c.reject_reason = "steering rate limit";
             return c;
           }
+          // same jerk test as the validator (step to standstill exempt)
+          const auto & prev = c.points.back();
+          const bool stopping = cs.v < 0.05 && prev.v <= vp_.max_decel * cfg_.dt + 0.05;
+          if (!stopping && std::abs(cs.a - prev.a) / cfg_.dt > cfg_.max_plan_jerk) {
+            c.reject_reason = "jerk limit";
+            return c;
+          }
         }
         c.points.push_back(TrajPoint{t, cs.x, cs.y, cs.theta, cs.v, cs.a, cs.kappa, f.s, f.d});
       }

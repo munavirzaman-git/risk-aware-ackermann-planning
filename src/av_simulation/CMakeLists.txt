@@ -10,6 +10,6 @@ install(PROGRAMS scripts/circle_test.py scripts/state_estimation_test.py
   scripts/run_phase8_validation.sh
   scripts/run_phase9_validation.sh
   scripts/run_phase9_faults.sh scripts/fault_injector.py
-  scripts/global_path_follower.py
+  scripts/global_path_follower.py scripts/carla_bridge.py
   scripts/run_phase7_validation.sh DESTINATION lib/${PROJECT_NAME})
 ament_package()

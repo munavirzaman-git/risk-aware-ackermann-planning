@@ -803,3 +803,25 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
 - Photo materials (2026-12-08): tools/fetch_media_assets.py downloads CC0 textures (Poly Haven asphalt_02, cobblestone_floor_04, concrete_floor_worn_001, aerial_grass_rock); ambientCG failed from cclab (SSL WRONG_VERSION_NUMBER on every request). Road, pavement, grass and parking lot are tiled OBJ meshes (UVs in metres); collisions and poses unchanged (sandbox check on all 11 worlds).
 - Problems found from the frames: (1) every material showed the asphalt photo: Gazebo's renderer caches textures by file NAME and all were called color.jpg; fixed with unique names. (2) The grass photo is dry and olive: tinted. (3) Photo facades: painted plaster gave windowless grey boxes, concrete_tile_facade rendered the walls black: the generated facades are kept. (4) Photo sky: a DDS cubemap in <sky> (first washed out to white by my tone mapping, then correct in the preview) and an emissive textured dome both left the sensor cameras' sky plain grey. Stopped; plain background colour.
 - MP4 CRF 22 -> 26 (photo textures made overtake.mp4 19 MB).
+
+## Phase 11 (CARLA port) — C1/C2: the same stack in CARLA 0.9.16 (2026-12-10, cclab)
+- Setup: CARLA 0.9.16 (Town01-05, Town10HD; no Town06), Python 3.12 venv with the carla wheel and --system-site-packages. sim.launch.py simulator:=carla replaces Gazebo with scripts/carla_bridge.py (synchronous CARLA, dt 0.02 s, paced to real time, /clock; ego vehicle.toyota.prius, rear-axle /ground_truth/odom; scenario obstacles as parked vehicles; /traffic/ground_truth mirrored onto kinematic CARLA vehicles). Planner, validator, MPC, traffic and localization nodes unchanged.
+- Road: tools/carla/make_carla_scenarios.py picked Town04 road 45 lane 4 (720 m, two same-direction lanes, 3.50 m, min radius 180 m, about 140 deg of total turn; not straight) and warped the 7 straight-road scenarios onto it (curve_speed_3 skipped). Reference line Gaussian-smoothed (sigma 4 m): max 8.0 cm from the lane centre.
+- CARLA Prius: wheelbase 2.819 m (stack assumes 2.865 m; not changed), max steer 70 deg.
+- Problems found, in order:
+  1. CARLA's built-in Ackermann controller braked far too weakly (brake 0.01-0.18 while the safe stop commanded 6 m/s^2): the car overran the safe-stop path and the tracker steered it 90 deg off the road. Replaced by a speed PI + rate-limited steering in the bridge; gains 0.25/0.05 left ~1 m/s lag and a 1.02 m consistency veto, 0.5/0.15 fixed it.
+  2. Before the first command the bridge drove straight on the R 180 m bend: 1.07 m consistency veto at t = 0.92 s. Fixed with a pure-pursuit warm-up on the start lane.
+  3. Jerk vetoes of the first lane-change plan (44.8 m/s^3, limit 35): my 2 m walk + 1 m resampling was NOT the cause (the planner fits a spline); smoothing the reference lowered it to 36.7. Root cause: the planner never checked jerk, the validator does; on a curved road the Cartesian acceleration of an off-centre plan picks up curvature terms. Fixed in the planner: candidates with |delta a|/dt > 35 m/s^3 (the validator's own test and threshold) are rejected. av_local_planning tests: 4/4 pass. Gazebo results to be re-checked with tools/clean_checkout_check.sh.
+  4. The run monitor started after the overtake (min clearance 74.5 m): the bridge now holds the world at t = 0 for 8 s.
+- Results (one run each, MPC, safety on; traffic scenarios with risk_aware, boxes, emergency_stop, ca_when_braking). No safety veto in any run, 0 planner fallbacks, 0 collision samples.
+
+| scenario | outcome | min exact clearance [m] |
+|---|---|---|
+| straight_2 | reached end of road | - |
+| blocked_lane_3 | reached end of road | 0.59 (Gazebo media run: 0.60) |
+| both_blocked_2 | stopped for 5 s (both lanes blocked: expected) | 3.15 |
+| cut_in_2 | reached end of road | 1.63 |
+| hard_brake_1 | stopped for 5 s (waited behind the stopped lead longer than 5 s; in the Gazebo media run it passed) | 1.36 |
+| slow_lead_free_1 | reached end of road | 12.75 |
+| slow_lead_blocked_1 | reached end of road | 1.30 |
+

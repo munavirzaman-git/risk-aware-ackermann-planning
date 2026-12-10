@@ -68,6 +68,12 @@ struct FrenetPlannerConfig
                                                    // end, slightly angled, rather than over-steer)
   double max_lat_accel{4.0};                       // [m/s^2] capability limit (Phase 7 adapts it)
   double steer_rate_tolerance{1.02};
+  // [m/s^3] Cartesian jerk of the sampled plan (a step / dt), the quantity the independent validator
+  // checks (vehicle max_jerk 30 + tolerance 5). Added for CARLA (2026-12-10): on Town04's curved
+  // road a lane-change candidate's Cartesian acceleration picked up curvature-derivative terms and the
+  // validator vetoed it (jerk 36.7-44.8 m/s^3); the planner never checked jerk, so it could emit a plan
+  // the validator rejects. 35 = the validator's threshold, so plans it accepts are never filtered here.
+  double max_plan_jerk{35.0};
   // Fail-safe terminal condition: from the trajectory's final state, braking at this deceleration
   // (holding the final lateral offset) must also be collision-free. Without it a trajectory can end
   // in an inevitable collision state, collision-free only because the horizon ends.
