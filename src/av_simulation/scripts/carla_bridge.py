@@ -63,8 +63,17 @@ class CarlaBridge(Node):
         self.ki = float(self.declare_parameter('speed_ki', 0.15).value)      # pedal per m of integrated error
         self.k_ff = float(self.declare_parameter('speed_ff', 0.03).value)    # pedal per m/s held (drag)
         self.brake_gain = float(self.declare_parameter('brake_gain', 2.0).value)
+        self.breakaway = float(self.declare_parameter('breakaway_throttle', 0.25).value)
         self.i_err = 0.0
         self.steer_now = 0.0
+        # C4 media: chase + top cameras saving JPEG frames (media_dir set by sim.launch.py media_cameras:=true)
+        self.media_dir = self.declare_parameter('media_dir', '').value
+        self.media_rate = float(self.declare_parameter('media_rate', 25.0).value)   # 25 Hz = every 2nd tick
+        self.follow_spectator = bool(self.declare_parameter('follow_spectator', True).value)
+        weather = self.declare_parameter('weather', 'ClearNoon').value
+        # first CARLA clip (ClearNoon): the road came out almost white; darker auto-exposure target
+        self.exposure = float(self.declare_parameter('exposure_compensation', -1.0).value)
+        self.ego_color = self.declare_parameter('ego_color', '225,225,228').value   # silver, like the Gazebo Prius
         with open(road_file) as f:
             self.road = yaml.safe_load(f)['/**']['ros__parameters']['road']
         map_name = self.road.get('carla_map', 'Town04')
@@ -81,14 +90,22 @@ class CarlaBridge(Node):
         s.synchronous_mode = True
         s.fixed_delta_seconds = self.dt
         self.world.apply_settings(s)
+        if weather and hasattr(carla.WeatherParameters, weather):
+            self.world.set_weather(getattr(carla.WeatherParameters, weather))
+        for a in self.world.get_actors().filter('sensor.camera.rgb'):   # leftover media cameras of ours
+            if a.attributes.get('role_name') == 'av_media':
+                a.destroy()
         for a in self.world.get_actors().filter('vehicle.*'):   # leftovers of a killed earlier run of ours
             if a.attributes.get('role_name') in ('hero', 'scenario'):
                 a.destroy()
         self.world.tick()
 
         self.actors = []
+        self.cameras = []
         self.spawn_obstacles()
         self.spawn_ego()
+        if self.media_dir:
+            self.spawn_cameras()
         self.traffic = {}            # object id -> actor
         self.last_traffic = None
         self.cmd = None
@@ -138,6 +155,8 @@ class CarlaBridge(Node):
         v0 = float(self.road['start'][3]) if len(self.road['start']) > 3 else 0.0
         bp = self.world.get_blueprint_library().find(self.ego_bp)
         bp.set_attribute('role_name', 'hero')
+        if self.ego_color and bp.has_attribute('color'):
+            bp.set_attribute('color', self.ego_color)
         self.ego = self.world.spawn_actor(bp, to_carla(x, y, yaw, self.ground_z(x, y) + 0.4))
         self.actors.append(self.ego)
         self.world.tick()
@@ -164,6 +183,39 @@ class CarlaBridge(Node):
         self.ego.set_transform(tf)
         self.ego.set_target_velocity(carla.Vector3D(x=v0 * math.cos(yaw), y=-v0 * math.sin(yaw), z=0.0))
         self.hold_speed = v0
+
+    def spawn_cameras(self):
+        """Chase camera behind the car and a top-down camera, rigidly attached, saving JPEG frames.
+        The top camera is portrait (image top = car forward); the media script rotates it so that
+        forward is to the right, as in the Gazebo clips."""
+        import os
+        lib = self.world.get_blueprint_library()
+        specs = [('chase', 960, 540, 90, carla.Transform(carla.Location(x=-7.0, z=3.4), carla.Rotation(pitch=-14))),
+                 ('top', 540, 960, 60, carla.Transform(carla.Location(x=1.4, z=32.0), carla.Rotation(pitch=-90)))]
+        for name, w, h, fov, tf in specs:
+            out = os.path.join(self.media_dir, name)
+            os.makedirs(out, exist_ok=True)
+            bp = lib.find('sensor.camera.rgb')
+            bp.set_attribute('image_size_x', str(w))
+            bp.set_attribute('image_size_y', str(h))
+            bp.set_attribute('fov', str(fov))
+            bp.set_attribute('sensor_tick', str(1.0 / self.media_rate))
+            if bp.has_attribute('exposure_compensation'):
+                bp.set_attribute('exposure_compensation', str(self.exposure))
+            if bp.has_attribute('role_name'):
+                bp.set_attribute('role_name', 'av_media')
+            cam = self.world.spawn_actor(bp, tf, attach_to=self.ego)
+            cam.listen(lambda img, d=out: img.save_to_disk(os.path.join(d, f'{img.frame:08d}.jpg')))
+            self.cameras.append(cam)
+        self.get_logger().info(f'media cameras: chase 960x540, top 540x960 at {self.media_rate:.0f} Hz -> '
+                               f'{self.media_dir}')
+
+    def update_spectator(self):
+        """Keep CARLA's own view (window, if the server has one) behind the ego car."""
+        tf = self.ego.get_transform()
+        yaw = math.radians(tf.rotation.yaw)
+        loc = tf.location + carla.Location(x=-9.0 * math.cos(yaw), y=-9.0 * math.sin(yaw), z=4.0)
+        self.world.get_spectator().set_transform(carla.Transform(loc, carla.Rotation(pitch=-15, yaw=tf.rotation.yaw)))
 
     # ------------------------------------------------------------------------------------------ ROS in
     def on_cmd(self, msg):
@@ -218,10 +270,15 @@ class CarlaBridge(Node):
         e = v_cmd - v
         self.i_err = max(-20.0, min(20.0, self.i_err + e * self.dt))
         u = self.k_ff * v_cmd + self.kp * e + self.ki * self.i_err
-        if v_cmd < 0.05 and v < 0.5:          # standstill: hold
+        # standstill hold only for a real stop command. The first version held below 0.05 m/s: in hard_brake
+        # the planner commanded a 0.04-0.05 m/s creep to start moving again, the bridge braked (or gave
+        # throttle 0.05, too little to move the car) and the Prius stood still for 150 s.
+        if v_cmd < 0.01 and v < 0.5:
             throttle, brake, self.i_err = 0.0, 1.0, 0.0
         elif u >= 0.0:
             throttle, brake = min(1.0, u), 0.0
+            if v_cmd > 0.02 and v < 0.2:       # break-away from standstill: enough throttle to move
+                throttle = max(throttle, self.breakaway)
         else:
             throttle, brake = 0.0, min(1.0, -self.brake_gain * u)
             self.i_err = min(self.i_err, 0.0) if e < 0 else self.i_err    # no wind-up against the brake
@@ -317,6 +374,8 @@ class CarlaBridge(Node):
                 self.t0 = snap.timestamp.elapsed_seconds - self.dt
             sim_t = snap.timestamp.elapsed_seconds - self.t0
             self.publish_state(sim_t)
+            if self.follow_spectator:
+                self.update_spectator()
             if self.step % int(round(1.0 / self.dt)) == 0:
                 self.diagnose(sim_t)
             self.step += 1
@@ -329,6 +388,9 @@ class CarlaBridge(Node):
 
     def shutdown(self):
         try:
+            for c in self.cameras:
+                c.stop()
+                c.destroy()
             for a in self.actors:
                 a.destroy()
             self.world.apply_settings(self.original_settings)   # back to asynchronous for other users

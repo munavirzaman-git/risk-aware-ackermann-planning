@@ -14,7 +14,7 @@ file="$WS/src/av_simulation/carla_scenarios/${name}.yaml"
 [ -f "$file" ] || { echo "no $file (run tools/carla/make_carla_scenarios.py)"; exit 1; }
 python3 -c "import carla" 2>/dev/null || { echo "this python has no carla module (activate the venv)"; exit 1; }
 log=/tmp/av_carla_$USER; mkdir -p "$log"
-exec 9> "$log/.lock"; flock -n 9 || { echo "another CARLA run is active"; exit 1; }
+exec 9> /tmp/av_carla_$USER.lock; flock -n 9 || { echo "another CARLA run is active"; exit 1; }
 echo "--- $name (CARLA) $*"
 setsid ros2 launch av_simulation sim.launch.py simulator:=carla road_scenario:="$file" rviz:=false \
   controller:=mpc safety:=true "$@" > "$log/$name.launch.log" 2>&1 9>&- &

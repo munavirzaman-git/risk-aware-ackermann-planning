@@ -53,6 +53,9 @@ class Monitor(Node):
         road_file = self.declare_parameter('road_file', '').value
         self.csv = self.declare_parameter('csv', '').value
         self.max_time = self.declare_parameter('max_time', 90.0).value
+        # how long the car may stand still before the run ends (default 5 s, as in every logged run;
+        # the CARLA hard_brake clip uses more so the video shows the car waiting and then passing)
+        self.stop_timeout = float(self.declare_parameter('stop_timeout', 5.0).value)
         self.length = self.declare_parameter('vehicle.length', 4.62).value
         self.width = self.declare_parameter('vehicle.width', 1.82).value
         self.rear = self.declare_parameter('vehicle.rear_overhang', 0.90).value
@@ -192,8 +195,8 @@ class Monitor(Node):
         reason = None
         if s > self.s_wp[-1] - 80.0:
             reason = 'reached end of road'
-        elif self.stopped_since is not None and t - self.stopped_since > 5.0:
-            reason = 'stopped for 5 s'
+        elif self.stopped_since is not None and t - self.stopped_since > self.stop_timeout:
+            reason = f'stopped for {self.stop_timeout:g} s'
         elif t - self.t0 > self.max_time:
             reason = 'time limit'
         if reason:

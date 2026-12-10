@@ -821,7 +821,11 @@ executed in Gazebo; Phase 9 fault injection should exercise it.
 | blocked_lane_3 | reached end of road | 0.59 (Gazebo media run: 0.60) |
 | both_blocked_2 | stopped for 5 s (both lanes blocked: expected) | 3.15 |
 | cut_in_2 | reached end of road | 1.63 |
-| hard_brake_1 | stopped for 5 s (waited behind the stopped lead longer than 5 s; in the Gazebo media run it passed) | 1.36 |
+| hard_brake_1 | stopped for 5 s (see C4 note: stays behind the stopped lead; in the Gazebo media run it passed) | 1.36 |
 | slow_lead_free_1 | reached end of road | 12.75 |
 | slow_lead_blocked_1 | reached end of road | 1.30 |
 
+## Phase 11 C4 — CARLA media (2026-12-10, cclab)
+- carla_bridge.py: chase (960x540, 90 deg) and top-down (540x960, rotated in ffmpeg so forward is to the right) RGB cameras on the ego at 25 Hz, weather preset (ClearNoon), spectator following the ego (CARLA window). First clip was washed out: exposure_compensation -1.0; ego colour set to silver (CARLA picked red).
+- tools/carla/record_carla_media.sh: docs/media/carla_{cut_in,overtake,hard_brake}.{mp4,gif,jpg}. cut_in 1.63 m, overtake 0.60 m, hard_brake 1.34-1.36 m, all 0 collision samples.
+- hard_brake_1 in CARLA does not pass the stopped lead (Gazebo media run did). Bugs found on the way: (1) record script passed stop_timeout as an integer (ROS rejected it); (2) the bridge held full brake below 0.05 m/s and gave throttle too small to move: the planner's 0.04-0.06 m/s creep commands were never executed. Fixed (hold below 0.01 m/s; break-away throttle 0.25). After the fix the car creeps (s 117 -> 119 m) but still never changes lane: the planner reports "degraded: safe distance not achievable" and commands ~0.01 m/s; the ego stopped 1.36 m behind the lead. Likely boxed in (too close to steer out); NOT investigated further, so not claimed as the cause. The README clip is captioned as a safe stop behind a hard-braking car, not a pass.

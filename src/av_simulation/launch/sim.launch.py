@@ -356,7 +356,8 @@ def generate_launch_description():
                              'carla_host': LaunchConfiguration('carla_host').perform(context),
                              'carla_port': int(LaunchConfiguration('carla_port').perform(context)),
                              'media_dir': LaunchConfiguration('media_dir').perform(context)
-                             if LaunchConfiguration('media_cameras').perform(context) == 'true' else ''}]))
+                             if LaunchConfiguration('media_cameras').perform(context) == 'true' else '',
+                             'weather': LaunchConfiguration('carla_weather').perform(context)}]))
             return actions
         actions.insert(0, IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -422,6 +423,8 @@ def generate_launch_description():
                               description="'gazebo' or 'carla' (road scenarios; CARLA server must be running)"),
         DeclareLaunchArgument('carla_host', default_value='localhost'),
         DeclareLaunchArgument('carla_port', default_value='2000'),
+        DeclareLaunchArgument('carla_weather', default_value='ClearNoon',
+                              description='carla.WeatherParameters preset, e.g. ClearNoon, ClearSunset, WetNoon'),
         DeclareLaunchArgument('world', default_value='empty_test.sdf',
                               description='World file in av_simulation/worlds'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz2'),
