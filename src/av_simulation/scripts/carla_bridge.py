@@ -110,6 +110,7 @@ class CarlaBridge(Node):
         self.last_traffic = None
         self.cmd = None
         self.t0 = None
+        self.sim_t = 0.0
         self.step = 0
         self.last_pose = None
 
@@ -292,19 +293,25 @@ class CarlaBridge(Node):
         msg = self.last_traffic
         if msg is None:
             return
+        # /traffic/ground_truth comes at 10 Hz (traffic_node's perception tick) while CARLA ticks at 50 Hz and
+        # the cameras run at 25 Hz: placing the cars only at each message made them move in 0.1 s steps.
+        # Extrapolate each car from its last state with its velocity to the time of this tick.
+        age = (self.sim_t + self.dt) - (msg.header.stamp.sec + 1e-9 * msg.header.stamp.nanosec)
+        age = min(max(age, 0.0), 0.3)
         for obj in msg.objects:
             if not obj.states:
                 continue
-            st = obj.states[0]
+            s0 = obj.states[0]
+            x, y, yaw = s0.x + s0.vx * age, s0.y + s0.vy * age, s0.yaw
             a = self.traffic.get(obj.id)
             if a is None:
                 bp = TRAFFIC_BLUEPRINTS[obj.id % len(TRAFFIC_BLUEPRINTS)]
-                a = self.spawn_static(bp, st.x, st.y, st.yaw)
+                a = self.spawn_static(bp, x, y, yaw)
                 if a is None:
                     continue
                 self.traffic[obj.id] = a
             hint = self.ego.get_transform().location.z      # traffic is near the ego: same level
-            a.set_transform(to_carla(st.x, st.y, st.yaw, self.ground_z(st.x, st.y, hint) + 0.05))
+            a.set_transform(to_carla(x, y, yaw, self.ground_z(x, y, hint) + 0.05))
 
     def publish_state(self, sim_t):
         stamp = Time(seconds=sim_t).to_msg()
@@ -373,6 +380,7 @@ class CarlaBridge(Node):
             if self.t0 is None:
                 self.t0 = snap.timestamp.elapsed_seconds - self.dt
             sim_t = snap.timestamp.elapsed_seconds - self.t0
+            self.sim_t = sim_t
             self.publish_state(sim_t)
             if self.follow_spectator:
                 self.update_spectator()
