@@ -70,6 +70,11 @@ class CarlaBridge(Node):
         self.media_dir = self.declare_parameter('media_dir', '').value
         self.media_rate = float(self.declare_parameter('media_rate', 25.0).value)   # 25 Hz = every 2nd tick
         self.follow_spectator = bool(self.declare_parameter('follow_spectator', True).value)
+        # HD media (record_carla_media.sh HD=1): Full HD chase camera, 720x1280 top camera (picture in picture)
+        self.media_hd = bool(self.declare_parameter('media_hd', False).value)
+        self.media_4k = bool(self.declare_parameter('media_4k', False).value)   # 3840x2160 chase, 1080x1920 top
+        # CARLA's default camera motion blur (0.45) smears the road and the car itself in the clips
+        self.motion_blur = float(self.declare_parameter('media_motion_blur', 0.0).value)
         weather = self.declare_parameter('weather', 'ClearNoon').value
         # first CARLA clip (ClearNoon): the road came out almost white; darker auto-exposure target
         self.exposure = float(self.declare_parameter('exposure_compensation', -1.0).value)
@@ -191,8 +196,15 @@ class CarlaBridge(Node):
         forward is to the right, as in the Gazebo clips."""
         import os
         lib = self.world.get_blueprint_library()
-        specs = [('chase', 960, 540, 90, carla.Transform(carla.Location(x=-7.0, z=3.4), carla.Rotation(pitch=-14))),
-                 ('top', 540, 960, 60, carla.Transform(carla.Location(x=1.4, z=32.0), carla.Rotation(pitch=-90)))]
+        # HD renders the chase view at 4/3 size (2560x1440); the media script scales it down to 1920x1080,
+        # which acts as anti-aliasing (sharper edges than rendering at 1080p directly)
+        cw, ch, tw, th = ((3840, 2160, 1080, 1920) if self.media_4k else
+                          (2560, 1440, 720, 1280) if self.media_hd else (960, 540, 540, 960))
+        # HD/4K: raw BGRA frames (lossless, fast to write). PNG was tried first: encoding it in the callback
+        # slowed the simulation to about 1 frame per wall-clock second, so the runs did not finish.
+        ext = 'raw' if (self.media_hd or self.media_4k) else 'jpg'
+        specs = [('chase', cw, ch, 90, carla.Transform(carla.Location(x=-7.0, z=3.4), carla.Rotation(pitch=-14))),
+                 ('top', tw, th, 60, carla.Transform(carla.Location(x=1.4, z=32.0), carla.Rotation(pitch=-90)))]
         for name, w, h, fov, tf in specs:
             out = os.path.join(self.media_dir, name)
             os.makedirs(out, exist_ok=True)
@@ -203,13 +215,25 @@ class CarlaBridge(Node):
             bp.set_attribute('sensor_tick', str(1.0 / self.media_rate))
             if bp.has_attribute('exposure_compensation'):
                 bp.set_attribute('exposure_compensation', str(self.exposure))
+            if bp.has_attribute('motion_blur_intensity'):
+                bp.set_attribute('motion_blur_intensity', str(self.motion_blur))
             if bp.has_attribute('role_name'):
                 bp.set_attribute('role_name', 'av_media')
             cam = self.world.spawn_actor(bp, tf, attach_to=self.ego)
-            cam.listen(lambda img, d=out: img.save_to_disk(os.path.join(d, f'{img.frame:08d}.jpg')))
+            if ext == 'raw':
+                cam.listen(lambda img, d=out: self.save_raw(img, d))
+            else:
+                cam.listen(lambda img, d=out: img.save_to_disk(os.path.join(d, f'{img.frame:08d}.jpg')))
             self.cameras.append(cam)
-        self.get_logger().info(f'media cameras: chase 960x540, top 540x960 at {self.media_rate:.0f} Hz -> '
+        self.get_logger().info(f'media cameras: chase {cw}x{ch}, top {tw}x{th}, {ext}, motion blur {self.motion_blur} '
+                               f'at {self.media_rate:.0f} Hz -> '
                                f'{self.media_dir}')
+
+    @staticmethod
+    def save_raw(img, d):
+        import os
+        with open(os.path.join(d, f'{img.frame:08d}.raw'), 'wb') as f:
+            f.write(img.raw_data)   # BGRA, width x height x 4 bytes
 
     def update_spectator(self):
         """Keep CARLA's own view (window, if the server has one) behind the ego car."""
