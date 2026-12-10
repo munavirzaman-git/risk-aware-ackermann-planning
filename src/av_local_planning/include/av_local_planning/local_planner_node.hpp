@@ -82,6 +82,7 @@ public:
       DynamicGeometry::Boxes : DynamicGeometry::Circles;
     cfg_.emergency_stop = declare_parameter("planner.emergency_stop", cfg_.emergency_stop);
     cfg_.risk_eps = declare_parameter("planner.risk_eps", cfg_.risk_eps);
+    cfg_.max_plan_jerk = declare_parameter("planner.max_plan_jerk", cfg_.max_plan_jerk);   // 0 = off
     {
       const std::vector<double> none;
       const auto ch = declare_parameter("risk.calibration.horizons", none);

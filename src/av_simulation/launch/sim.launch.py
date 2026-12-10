@@ -267,7 +267,11 @@ def generate_launch_description():
             planner_extra = {
                 'planner.margin_policy': policy,
                 'planner.dynamic_geometry': LaunchConfiguration('dynamic_geometry').perform(context),
-                'planner.emergency_stop': LaunchConfiguration('emergency_stop').perform(context) == 'true'}
+                'planner.emergency_stop': LaunchConfiguration('emergency_stop').perform(context) == 'true',
+                # CARLA's curved roads: reject plans the validator would veto for jerk (off in Gazebo, where
+                # it would change a committed Phase 7 result)
+                'planner.max_plan_jerk': 35.0 if LaunchConfiguration('simulator').perform(context) == 'carla'
+                else 0.0}
             planner_files = [os.path.join(share, 'config', 'risk_calibration.yaml')] if policy == 'risk_aware' else []
             if refine == 'off':
                 actions.append(Node(

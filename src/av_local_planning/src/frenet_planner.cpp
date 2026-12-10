@@ -584,7 +584,7 @@ FrenetPlanResult FrenetPlanner::plan(
           // same jerk test as the validator (step to standstill exempt)
           const auto & prev = c.points.back();
           const bool stopping = cs.v < 0.05 && prev.v <= vp_.max_decel * cfg_.dt + 0.05;
-          if (!stopping && std::abs(cs.a - prev.a) / cfg_.dt > cfg_.max_plan_jerk) {
+          if (cfg_.max_plan_jerk > 0.0 && !stopping && std::abs(cs.a - prev.a) / cfg_.dt > cfg_.max_plan_jerk) {
             c.reject_reason = "jerk limit";
             return c;
           }

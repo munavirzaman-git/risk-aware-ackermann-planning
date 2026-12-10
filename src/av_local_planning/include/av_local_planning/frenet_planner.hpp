@@ -72,8 +72,11 @@ struct FrenetPlannerConfig
   // checks (vehicle max_jerk 30 + tolerance 5). Added for CARLA (2026-12-10): on Town04's curved
   // road a lane-change candidate's Cartesian acceleration picked up curvature-derivative terms and the
   // validator vetoed it (jerk 36.7-44.8 m/s^3); the planner never checked jerk, so it could emit a plan
-  // the validator rejects. 35 = the validator's threshold, so plans it accepts are never filtered here.
-  double max_plan_jerk{35.0};
+  // the validator rejects. 35 = the validator's threshold.
+  // 0 = off (default): turned on (35) the check changed 1 of the 2160 committed Phase 7 runs (one more
+  // emergency stop, clearance 1.635 -> 1.64 m), so Gazebo keeps the original planner and simulator:=carla
+  // sets planner.max_plan_jerk 35.
+  double max_plan_jerk{0.0};
   // Fail-safe terminal condition: from the trajectory's final state, braking at this deceleration
   // (holding the final lateral offset) must also be collision-free. Without it a trajectory can end
   // in an inevitable collision state, collision-free only because the horizon ends.
